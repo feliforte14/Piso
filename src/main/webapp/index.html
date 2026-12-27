@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<title>Piso, agenda de labores</title>
+<meta name="claude:search" content="Agenda de labores para contratistas rurales. Muestra los trabajos por máquina, un mapa de los lotes con el alcance de la lluvia y, cuando llueve o se rompe un equipo, propone una agenda nueva y pide la conformidad de cada cliente. Tablero ancho con filas por máquina, menú lateral verde oscuro, tarjetas blancas y acentos lima y naranja. Similar a un planificador de turnos o un diagrama de Gantt.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<main id="contratista" hidden>
+  <header>
+    <div class="ancho">
+      <p class="marca">Piso</p>
+      <button id="b-cuenta" class="cuenta" aria-label="Tu cuenta"></button>
+      <h1 id="titular">Agenda</h1>
+      <div class="acciones">
+        <button id="b-imprevisto" class="fuerte">Registrar imprevisto</button>
+        <button id="b-trabajo">Agendar trabajo</button>
+        <button id="b-lote">Nuevo lote</button>
+        <button id="b-maquina">Nueva máquina</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="ancho frente" id="s-hoy">
+    <div class="columna">
+      <section id="avisos" aria-live="polite"></section>
+      <section><h2 id="t-hoy">Hoy en el campo</h2><ul id="hoy" class="hoy"></ul></section>
+    </div>
+    <figure id="mapa-marco">
+      <svg id="mapa" role="img" aria-label="Ubicación de los lotes y alcance de la lluvia"></svg>
+      <figcaption id="mapa-pie"></figcaption>
+    </figure>
+  </div>
+
+  <section class="agenda" id="s-agenda" aria-labelledby="t-agenda">
+    <div class="ancho barra"><h2 id="t-agenda">Agenda</h2>
+      <div class="acciones"><button id="b-antes" aria-label="Días anteriores">Anteriores</button><button id="b-despues" aria-label="Días siguientes">Siguientes</button></div></div>
+    <div id="tablero" class="tablero" tabindex="0" role="region" aria-label="Agenda por máquina"></div>
+    <div id="porDia" class="ancho por-dia"></div>
+  </section>
+
+  <section class="ancho bloque" id="s-clientes"><h2>Respuestas de clientes</h2><div id="confirmaciones" class="pedidos"></div></section>
+
+  <div class="banda" id="s-historial"><div class="ancho dosbloques">
+    <section><h2>Historial de acuerdos</h2><ol id="historial" class="lista"></ol></section>
+    <section>
+      <h2>Simulador de sensores</h2>
+      <form id="f-sensor">
+        <label>Lote <select id="s-lote" name="loteId"></select></label>
+        <label class="rango"><span>Lluvia</span><output id="o-lluvia">45 mm</output><input id="s-lluvia" name="lluviaMm" type="range" min="0" max="100" value="45"></label>
+        <label class="rango"><span>Humedad de suelo</span><output id="o-humedad">30 %</output><input id="s-humedad" name="humedadPct" type="range" min="0" max="60" value="30"></label>
+        <p id="s-efecto" class="nota"></p>
+        <button>Enviar lectura</button>
+      </form>
+      <ul id="lecturas" class="lista"></ul>
+    </section>
+  </div></div>
+  <footer class="ancho"><span id="pie">Los umbrales de lluvia y humedad son de ejemplo: hay que calibrarlos en cada campo.</span></footer>
+</main>
+<nav id="abajo" aria-label="Secciones" hidden><button data-ir="s-hoy">Hoy</button><button data-ir="s-agenda">Agenda</button><button data-ir="s-clientes">Clientes<span id="n-clientes"></span></button><button data-ir="s-historial">Historial</button></nav>
+<div id="guia" role="dialog" aria-modal="true" aria-labelledby="g-titulo" hidden><div id="g-foco"></div><div id="g-globo"><p id="g-paso" class="nota"></p><h2 id="g-titulo" tabindex="-1"></h2><p id="g-texto"></p><div class="acciones"><button class="fuerte" id="g-sigue">Siguiente</button><button id="g-atras">Anterior</button><button id="g-saltar" class="enlace">Saltar</button></div></div></div>
+<p id="toast" role="status"></p>
+
+<main id="cliente" hidden></main>
+
+<main id="entrada" hidden>
+  <svg class="paisaje" viewBox="0 60 800 960" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <defs><linearGradient id="g-cielo" x2="0" y2="1"><stop stop-color="#0d5561"/><stop offset="1" stop-color="#cfeadb"/></linearGradient><linearGradient id="g-suelo" x2="0" y2="1"><stop stop-color="#3f9a5c"/><stop offset="1" stop-color="#0b3b2e"/></linearGradient></defs>
+    <path fill="url(#g-cielo)" d="M0 0h800v560H0z"/>
+    <path fill="#0a3f48" d="M-40 120c60-70 190-80 250-20 70-60 220-50 260 20 80-40 210-20 230 50 50 0 120 20 140 60H-40z"/>
+    <path fill="#2b7480" d="M-20 180c70-50 170-40 220 0 80-50 200-30 240 10 90-40 260-20 400 40v30H-20z"/>
+    <g id="lluvia" stroke="#eefaf4" stroke-width="2" stroke-linecap="round" opacity=".55"></g>
+    <path fill="#17664a" d="M0 548c120-26 210-8 330-20s260-22 470 8v50H0z"/>
+    <path fill="url(#g-suelo)" d="M0 566c260-18 540-18 800 0v454H0z"/>
+    <g id="surcos" fill="#08291f" opacity=".55"></g>
+    <path fill="#bfe6df" opacity=".85" d="M430 690c60-16 190-14 220 4s-60 30-130 28-140-18-90-32zM120 790c50-14 150-10 170 6s-60 24-110 20-100-14-60-26z"/>
+    <g><path fill="#ff7e4d" d="M236 520h74l22 38h40v34H226z"/><path fill="#c4501f" d="M226 578h146v14H226z"/><path fill="#d8f3f2" d="M246 528h56l16 30h-72z"/><path fill="#082019" d="M346 520h7v40h-7z"/><circle cx="256" cy="592" r="34" fill="#082019"/><circle cx="256" cy="592" r="15" fill="#c9f158"/><circle cx="350" cy="604" r="21" fill="#082019"/><circle cx="350" cy="604" r="9" fill="#c9f158"/><path fill="#f3f8ef" d="M76 556h138v24H76z"/><path fill="#b9cfc0" d="M76 574h138v10H76z"/><path fill="#082019" d="M210 578h24v6h-24z"/><circle cx="104" cy="604" r="14" fill="#082019"/><circle cx="146" cy="604" r="14" fill="#082019"/><circle cx="188" cy="604" r="14" fill="#082019"/></g>
+  </svg>
+  <div class="puerta">
+    <form id="f-clave" class="tarjeta">
+      <p class="marca">Piso</p>
+      <h1>Cuando llueve, la agenda se acomoda</h1>
+      <p id="t-entrada">Entrá para ver qué trabajos se mueven y avisarles a tus clientes.</p>
+      <label>Correo <input id="correo" name="email" type="email" autocomplete="username" required></label>
+      <label>Clave <input id="clave" name="clave" type="password" autocomplete="current-password" required></label>
+      <label class="opcion ver"><input type="checkbox" id="ver-clave"> Mostrar la clave</label>
+      <p class="error" id="e-clave" role="alert"></p>
+      <button class="fuerte" id="b-entrar">Entrar</button>
+    </form>
+  </div>
+</main>
+
+<dialog id="d-imprevisto" aria-labelledby="t-imprevisto">
+  <form id="f-imprevisto">
+    <h2 id="t-imprevisto">Registrar imprevisto</h2>
+    <fieldset><legend>Qué pasó</legend>
+      <label class="opcion"><input type="radio" name="tipo" value="LLUVIA" checked> No hay piso</label>
+      <label class="opcion"><input type="radio" name="tipo" value="ROTURA"> Se rompió una máquina</label>
+    </fieldset>
+    <label data-tipo="LLUVIA">Lote <select id="i-lote" name="loteId"></select></label>
+    <label data-tipo="LLUVIA">Alcance <select id="i-radio" name="radioKm"><option value="0">Solo ese lote</option><option value="10">10 km a la redonda</option><option value="25" selected>25 km a la redonda</option><option value="50">50 km a la redonda</option></select></label>
+    <label data-tipo="ROTURA">Máquina <select id="i-maquina" name="maquinaId"></select></label>
+    <div class="dos">
+      <label>Desde <input id="i-desde" name="desde" type="date" required></label>
+      <label>Días sin trabajar <input id="i-dias" name="dias" type="number" min="1" max="60" value="2" required></label>
+    </div>
+    <label>Detalle (opcional) <input id="i-detalle" name="detalle" maxlength="200"></label>
+    <p class="error" role="alert"></p>
+    <div class="acciones"><button class="fuerte">Calcular nueva agenda</button><button type="button" data-cerrar>Volver</button></div>
+  </form>
+</dialog>
+
+<dialog id="d-trabajo" aria-labelledby="t-trabajo">
+  <form id="f-trabajo">
+    <h2 id="t-trabajo">Agendar trabajo</h2>
+    <label>Lote <select id="n-lote" name="loteId"></select></label>
+    <label>Máquina <select id="n-maquina" name="maquinaId"></select></label>
+    <label>Cultivo <input id="n-cultivo" name="cultivo" maxlength="60" required></label>
+    <div class="dos">
+      <label>Empieza <input id="n-inicio" name="inicio" type="date" required></label>
+      <label>Días de trabajo <input id="n-dias" name="dias" type="number" min="1" max="30" value="1" required></label>
+    </div>
+    <label>Fecha límite <input id="n-limite" name="limite" type="date" required></label>
+    <p class="error" role="alert"></p>
+    <div class="acciones"><button class="fuerte">Agendar</button><button type="button" data-cerrar>Volver</button></div>
+  </form>
+</dialog>
+
+<dialog id="d-bienvenida" aria-labelledby="t-bienvenida">
+  <h2 id="t-bienvenida">Te damos la bienvenida</h2>
+  <p>Piso reacomoda tu agenda cuando no se puede entrar al lote o se rompe una máquina. ¿Te muestro las partes principales?</p>
+  <div class="acciones"><button class="fuerte" id="b-guia">Ver la guía</button><button id="b-sin-guia">Ahora no</button></div>
+</dialog>
+
+<dialog id="d-cuenta" aria-labelledby="t-cuenta">
+  <h2 id="t-cuenta"></h2><p id="c-correo" class="nota"></p>
+  <div class="menu"><button id="b-guia-otra">Ver la guía de nuevo</button><button id="b-vaciar" hidden>Empezar de cero, sin datos</button><button id="b-reiniciar" hidden>Volver a los datos de ejemplo</button></div>
+  <form id="f-cambio"><h3>Cambiar la clave</h3>
+    <label>Clave actual <input id="k-actual" name="actual" type="password" autocomplete="current-password" required></label>
+    <label>Clave nueva (10 caracteres o más) <input id="k-nueva" name="nueva" type="password" autocomplete="new-password" minlength="10" required></label>
+    <p class="error" role="alert"></p><button>Cambiar clave</button></form>
+  <div class="acciones"><button id="b-salir">Cerrar sesión</button><button data-cerrar>Volver</button></div>
+</dialog>
+
+<dialog id="d-maquina" aria-labelledby="t-maquina">
+  <form id="f-maquina">
+    <h2 id="t-maquina">Nueva máquina</h2>
+    <label>Nombre <input id="m-nombre" name="nombre" maxlength="60" placeholder="Sembradora 1" required></label>
+    <label>Labor <select id="m-labor" name="labor"><option value="SIEMBRA">Siembra</option><option value="PULVERIZACION">Pulverización</option><option value="COSECHA">Cosecha</option></select></label>
+    <p class="nota">Si una máquina para, sus trabajos solo pueden pasar a otra de la misma labor.</p>
+    <p class="error" role="alert"></p>
+    <div class="acciones"><button class="fuerte">Guardar máquina</button><button type="button" data-cerrar>Volver</button></div>
+  </form>
+</dialog>
+
+<dialog id="d-lote" aria-labelledby="t-lote">
+  <form id="f-lote">
+    <h2 id="t-lote">Nuevo lote</h2>
+    <div class="dos">
+      <label>Cliente <input id="l-cliente" name="cliente" maxlength="80" required></label>
+      <label>WhatsApp <input id="l-telefono" name="telefono" inputmode="numeric" pattern="[0-9]{8,15}" title="Solo números, con código de país" placeholder="5493585550199" required></label>
+    </div>
+    <div class="dos">
+      <label>Nombre del lote <input id="l-nombre" name="nombre" maxlength="80" required></label>
+      <label>Hectáreas <input id="l-hectareas" name="hectareas" type="number" min="1" required></label>
+    </div>
+    <label>Localidad <input id="l-localidad" name="localidad" list="localidades" maxlength="80" required></label><datalist id="localidades"></datalist>
+    <div class="dos">
+      <label>Latitud <input id="l-latitud" name="latitud" type="number" step="any" min="-90" max="90" required></label>
+      <label>Longitud <input id="l-longitud" name="longitud" type="number" step="any" min="-180" max="180" required></label>
+    </div>
+    <p class="nota">Si la localidad ya tiene un lote, la ubicación se completa sola. Ajustala si hace falta.</p>
+    <p class="error" role="alert"></p>
+    <div class="acciones"><button class="fuerte">Guardar lote</button><button type="button" data-cerrar>Volver</button></div>
+  </form>
+</dialog>
+
+<dialog id="d-detalle"><div id="detalle"></div></dialog>
+
+<script src="api.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

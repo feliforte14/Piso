@@ -1,0 +1,6 @@
+# Agrega el driver y el origen de datos a standalone-full.xml (la configuración que trae JMS).
+embed-server --server-config=standalone-full.xml --std-out=echo
+module add --name=org.postgresql --resources=${env.PISO_DRIVER} --dependencies=jakarta.transaction.api,java.sql,java.naming,java.management,java.security.jgss
+/subsystem=datasources/jdbc-driver=postgresql:add(driver-name=postgresql,driver-module-name=org.postgresql)
+data-source add --name=PisoDS --jndi-name=java:jboss/datasources/PisoDS --driver-name=postgresql --connection-url=${env.PISO_DB_URL:jdbc:postgresql://localhost:5432/piso} --user-name=${env.PISO_DB_USUARIO:piso} --password=${env.PISO_DB_CLAVE:piso} --min-pool-size=2 --max-pool-size=20 --valid-connection-checker-class-name=org.jboss.jca.adapters.jdbc.extensions.postgres.PostgreSQLValidConnectionChecker --background-validation=true
+stop-embedded-server

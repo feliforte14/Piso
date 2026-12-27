@@ -1,0 +1,36 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: piso
+      POSTGRES_USER: piso
+      POSTGRES_PASSWORD: ${PISO_DB_CLAVE:-piso}
+    volumes:
+      - ./db:/docker-entrypoint-initdb.d:ro
+      - datos:/var/lib/postgresql/data
+    healthcheck:
+      # Por TCP: durante la carga inicial el servidor solo escucha en el socket local.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "piso"]
+      interval: 2s
+      retries: 30
+
+  app:
+    build: .
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      PISO_DB_URL: jdbc:postgresql://db:5432/piso
+      PISO_DB_USUARIO: piso
+      PISO_DB_CLAVE: ${PISO_DB_CLAVE:-piso}
+      # Primer usuario: se crea una sola vez, si no hay ninguno.
+      PISO_NOMBRE: ${PISO_NOMBRE:-Juan Demaría}
+      PISO_EMAIL: ${PISO_EMAIL:-demo@piso.example}
+      # Cambiá estas claves antes de publicar la app.
+      PISO_CLAVE: ${PISO_CLAVE:-piso-demo}
+      PISO_CLAVE_SENSOR: ${PISO_CLAVE_SENSOR:-sensor-demo}
+      PISO_RECORDATORIO: ${PISO_RECORDATORIO:-PT24H}
+    ports:
+      - "8080:8080"
+
+volumes:
+  datos:
