@@ -94,6 +94,11 @@ window.api = (() => {
   const exigirLibre = (t, ini) => { if (!libre(t.maquinaId, t, ini, programados())) falla(409, `${maquina(t.maquinaId).nombre} no está disponible el ${fecha(ini)}, o el lote no tiene piso.`); };
   const reemplazar = t => b.confirmaciones.filter(c => c.trabajoId === t.id).forEach(c => { c.estado = 'REEMPLAZADA'; });
 
+  const pedirAcuerdo = (t, antes) => {
+    reemplazar(t);
+    b.confirmaciones.unshift({ id: ++b.n, token: 'demo-' + b.n, trabajoId: t.id, fechaAnterior: antes, fechaPropuesta: t.inicio, estado: 'PENDIENTE', recordar: false });
+  };
+
   const rutas = [
     [/^imprevistos$/, (_, c) => {
       exigirDias(c.dias, 60);
@@ -114,8 +119,7 @@ window.api = (() => {
         Object.assign(t, { inicio: c.inicioNuevo, maquinaId: c.maquinaNuevaId });
         anotar(`Se movió ${describir(t)} del ${fecha(c.inicioAnterior)} al ${fecha(c.inicioNuevo)}.`);
         if (c.inicioAnterior === c.inicioNuevo) continue;
-        reemplazar(t);
-        b.confirmaciones.unshift({ id: ++b.n, token: 'demo-' + b.n, trabajoId: t.id, fechaAnterior: c.inicioAnterior, fechaPropuesta: c.inicioNuevo, estado: 'PENDIENTE', recordar: false });
+        pedirAcuerdo(t, c.inicioAnterior);
       }
       b.propuesta = null;
     }],
@@ -148,6 +152,20 @@ window.api = (() => {
       b.trabajos.push(t);
       anotar(`Se agendó ${describir(t)} para el ${fecha(t.inicio)}.`);
     }],
+    [/^trabajos\/(\d+)\/mover$/, (id, c) => {
+      const t = b.trabajos.find(x => x.id === id), m = maquina(c.maquinaId);
+      if (!c.inicio || c.inicio < hoy()) falla(400, 'La fecha de inicio ya pasó.');
+      if (b.propuesta) falla(409, 'Primero aprobá o descartá la agenda propuesta.');
+      if (t?.estado !== 'PROGRAMADO') falla(409, 'Ese trabajo ya estaba cerrado.');
+      if (m.labor !== maquina(t.maquinaId).labor) falla(400, `${m.nombre} no hace esa labor.`);
+      if (t.inicio === c.inicio && t.maquinaId === m.id) return;
+      exigirLibre({ ...t, maquinaId: m.id }, c.inicio);
+      const antes = t.inicio, otra = maquina(t.maquinaId).nombre;
+      Object.assign(t, { inicio: c.inicio, maquinaId: m.id });
+      if (antes === c.inicio) { anotar(`Se pasó ${describir(t)} de ${otra} a ${m.nombre}.`); return; }
+      anotar(`Se movió ${describir(t)} del ${fecha(antes)} al ${fecha(c.inicio)}.`);
+      pedirAcuerdo(t, antes);
+    }],
     [/^trabajos\/(\d+)\/(hecho|cancelado)$/, (id, _, estado) => {
       const t = b.trabajos.find(x => x.id === id);
       if (t?.estado !== 'PROGRAMADO') falla(409, 'Ese trabajo ya estaba cerrado.');
@@ -165,8 +183,25 @@ window.api = (() => {
   const pedido = token => b.confirmaciones.find(c => c.token === token) || falla(404, 'No existe ese pedido de confirmación.');
   const verTrabajo = t => { const l = lote(t.loteId); return { id: t.id, maquinaId: t.maquinaId, loteId: t.loteId, labor: maquina(t.maquinaId).labor, cultivo: t.cultivo, lote: l.nombre, localidad: l.localidad, cliente: l.cliente, hectareas: l.hectareas, inicio: t.inicio, dias: t.dias, limite: t.limite }; };
 
+  /* Pronóstico inventado: el mismo frente que usan las pruebas (e2e/pronostico-falso.mjs), en la grilla de Grilla.java. */
+  const TORMENTAS = [[1, -33.6, -65.3, 14, 0.4], [2, -33.4, -64.75, 44, 0.3], [3, -33.1, -63.9, 16, 0.4], [6, -33.8, -64.3, 12, 0.6]];
+  function pronosticar() {
+    if (!b.lotes.length) falla(404, 'No existe ningún lote para pronosticar.');
+    const lat = b.lotes.map(l => l.lat), lon = b.lotes.map(l => l.lon);
+    for (let paso = 0.25; ; paso *= 2) {
+      const latitud = Math.floor((Math.min(...lat) - 0.6) / paso) * paso, longitud = Math.floor((Math.min(...lon) - 1.1) / paso) * paso;
+      const filas = Math.ceil((Math.max(...lat) + 0.6 - latitud) / paso) + 1, columnas = Math.ceil((Math.max(...lon) + 1.1 - longitud) / paso) + 1;
+      if (filas * columnas > 160) continue;
+      const mm = d => Array.from({ length: filas * columnas }, (_, i) => TORMENTAS.filter(t => t[0] === d).reduce((s, [, y, x, m, w]) =>
+        s + m * Math.exp(-((latitud + Math.floor(i / columnas) * paso - y) ** 2 + (longitud + (i % columnas) * paso - x) ** 2) / (2 * w * w)), 0));
+      const milimetros = [0, 1, 2, 3, 4, 5, 6].map(mm);
+      return { latitud, longitud, paso, filas, columnas, dias: milimetros.map((_, d) => sumar(hoy(), d)), milimetros, probabilidad: milimetros.map(v => v.map(m => Math.min(95, Math.round(m * 3)))), actualizado: new Date().toISOString() };
+    }
+  }
+
   return {
     demo: true,
+    async pronostico() { return pronosticar(); },
     async entrar() { sesion = true; try { localStorage.setItem(LLAVE + '-sesion', '1'); } catch { /* en memoria */ } },
     async salir() { sesion = false; try { localStorage.removeItem(LLAVE + '-sesion'); } catch { /* en memoria */ } },
     async cuenta() { return sesion ? { nombre: 'Juan Demaría', email: 'demo@piso.example', guiaVista: !!b.guia } : falla(401, 'Tenés que entrar.'); },

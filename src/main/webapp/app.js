@@ -35,27 +35,36 @@ async function iniciar() {
   await refrescar();
   if (a && !cuenta.guiaVista && !$('d-bienvenida').open) $('d-bienvenida').showModal();
 }
-function pedirEntrada() { clearTimeout(reloj); a = null; cuenta = null; document.querySelectorAll('dialog[open]').forEach(d => d.close()); mostrar('entrada'); }
+function pedirEntrada() { frenar(); clearTimeout(pronReloj); agrandar(false); a = null; cuenta = null; pron = null; elegido = null; lotesPedidos = ''; document.querySelectorAll('dialog[open]').forEach(d => d.close()); mostrar('entrada'); }
 
+// Una respuesta que llega tarde (ya se abrió otra vista, empezó un arrastre o hubo otro pedido) se descarta.
+let turno = 0;
+const frenar = () => { turno++; clearTimeout(reloj); };
 async function refrescar() {
-  clearTimeout(reloj);
+  frenar();
+  const mio = turno;
   try {
     const nueva = await api.ver();
+    if (mio !== turno) return;
     const cambio = JSON.stringify(nueva) !== JSON.stringify(a);
     a = nueva;
     if ($('contratista').hidden) mostrar('contratista');
     if (cambio || error) { error = ''; pintar(); }
   } catch (x) {
+    if (mio !== turno) return;
     if (x.estado === 401) { pedirEntrada(); return; }
     if (a) { error = x.message; avisos(); }
     else { mostrar('contratista'); $('titular').textContent = 'No pude cargar la agenda'; }
   }
   // El cálculo llega por JMS: después de una acción se consulta seguido y luego se afloja.
-  reloj = setTimeout(refrescar, a?.calculando || espera-- > 0 ? 500 : 8000);
+  // Con la pestaña oculta no se consulta; al volver se pone al día.
+  if (!document.hidden) reloj = setTimeout(refrescar, a?.calculando || espera-- > 0 ? 500 : 8000);
 }
 
+document.addEventListener('visibilitychange', () => { if (!document.hidden && a && !$('contratista').hidden) refrescar(); });
+
 async function hacer(ruta, cuerpo, donde) {
-  try { await api.enviar(ruta, cuerpo); espera = 6; await refrescar(); return true; }
+  try { await api.enviar(ruta, cuerpo); espera = 6; elMapa?.cerrarGlobo(); await refrescar(); return true; }
   catch (x) {
     if (donde) donde.textContent = x.message; else { error = x.message; avisos(); }
     return false;
@@ -98,7 +107,10 @@ function avisos() {
     <li><div><b>${e(c.lote)}</b><small>${e(c.cliente)}, ${atraso(c)}${c.maquinaAnterior !== c.maquinaNueva ? `, pasa a ${e(c.maquinaNueva)}` : ''}</small>${c.fueraDePlazo ? '<span class="tarde">termina fuera de plazo</span>' : ''}</div>
     <span class="salto"><s>${corto(c.inicioAnterior)}</s> → ${corto(c.inicioNuevo)}</span></li>`).join('')}</ul>
     <div class="acciones"><button class="fuerte" data-aprobar="${p.id}">Aprobar y avisar a clientes</button><button data-rechazar="${p.id}">Dejar como está</button></div></div>` : '';
-  $('avisos').innerHTML = (error ? `<div class="aviso-error" role="alert">${e(error)}</div>` : '') + inicio + prop + sug.join('');
+  const lluvias = riesgos();
+  const previstos = lluvias.length ? `<div class="previsto"><div><h2>${plural(lluvias.length, 'trabajo', 'trabajos')} con lluvia prevista</h2><p>Todavía es un pronóstico. Podés adelantarte y reacomodar la agenda.</p></div><ul>${lluvias.slice(0, 5).map(x => `
+    <li><div><b>${e(x.t.lote)}</b><small>${LABOR[x.t.labor]}, ${corto(x.t.inicio)}. ${Math.round(x.mm)} mm el ${corto(x.f)}, se estiman ${plural(x.dias, 'día', 'días')} sin piso</small></div><button data-anticipar="${x.t.id}">Adelantarme</button></li>`).join('')}</ul></div>` : '';
+  $('avisos').innerHTML = (error ? `<div class="aviso-error" role="alert">${e(error)}</div>` : '') + inicio + prop + sug.join('') + previstos;
 }
 
 const cubre = (inicio, dias, f) => entre(inicio, f) >= 0 && entre(inicio, f) < dias;
@@ -115,34 +127,171 @@ function hoy() {
   }).join('');
 }
 
-/* Esquema a escala: solo lotes y distancias, sin caminos. */
+/* --- Lluvia prevista --- */
+const sinPiso = (mm, humedad = 0) => (mm >= 60 ? 3 : mm >= 35 ? 2 : mm >= 20 || humedad >= 38 ? 1 : 0);
+let pron = null, pronError = '', pronReloj = null, diaLluvia = 0, elMapa = null, pase = null, lotesPedidos = '';
+
+async function cargarPronostico() {
+  clearTimeout(pronReloj);
+  try { pron = await api.pronostico(); pronError = ''; }
+  catch (x) { if (x.estado === 401) return; if (x.estado !== 404) pronError = x.message; }
+  if (a) pintar();
+  pronReloj = setTimeout(cargarPronostico, pronError ? 3 * 60e3 : 60 * 60e3);
+}
+
+const lote = id => a.lotes.find(l => l.id === id);
+const previsto = (l, d) => (pron ? Lluvia.en(pron, pron.milimetros[d], l.latitud, l.longitud) ?? 0 : 0);
+
+/** Trabajos que caen en los días sin piso que dejaría la lluvia prevista. */
+function riesgos() {
+  if (!pron || a.propuesta) return [];
+  const r = [];
+  for (const t of a.trabajos) {
+    const l = lote(t.loteId);
+    const ya = f => a.imprevistos.some(i => i.loteId === l.id && cubre(i.desde, i.dias, f));
+    const peor = pron.dias.map((f, d) => { const mm = previsto(l, d); return { t, f, d, mm, dias: sinPiso(mm) }; })
+      .filter(x => x.dias && x.f >= a.hoy && !ya(x.f) && entre(x.f, t.inicio) < x.dias && entre(t.inicio, x.f) < t.dias)
+      .sort((x, y) => y.mm - x.mm)[0];
+    if (peor) r.push(peor);
+  }
+  return r.sort((x, y) => x.f.localeCompare(y.f));
+}
+
+/* --- Mapa --- */
+const capas = { colores: true, gotas: true, nombres: true, rutas: true };
+let elegido = null, verMaquina = 0, buscado = '';
+const sinTilde = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const trabajosDe = l => a.trabajos.filter(t => t.loteId === l.id).sort((x, y) => x.inicio.localeCompare(y.inicio));
+function km(p, q) {
+  const r = Math.PI / 180, h = Math.sin((q.latitud - p.latitud) * r / 2) ** 2 + Math.cos(p.latitud * r) * Math.cos(q.latitud * r) * Math.sin((q.longitud - p.longitud) * r / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(h));
+}
+/** Lotes que visita una máquina, en orden. */
+const parada = m => a.trabajos.filter(t => t.maquinaId === m.id).sort((x, y) => x.inicio.localeCompare(y.inicio)).map(t => lote(t.loteId));
+
 function mapa() {
-  const svg = $('mapa'), W = svg.clientWidth, H = svg.clientHeight;
   $('mapa-marco').hidden = !a.lotes.length;
-  if (!W || !a.lotes.length) return;
-  const lat0 = a.lotes.reduce((s, l) => s + l.latitud, 0) / a.lotes.length, kx = 111.32 * Math.cos(lat0 * Math.PI / 180), ky = 110.57;
-  const xs = a.lotes.map(l => l.longitud * kx), ys = a.lotes.map(l => -l.latitud * ky);
-  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-  const esc = Math.min((W - 150) / Math.max(x1 - x0, 10), (H - 90) / Math.max(y1 - y0, 10));
-  const px = l => [W / 2 + (l.longitud * kx - (x0 + x1) / 2) * esc, H / 2 + (-l.latitud * ky - (y0 + y1) / 2) * esc];
+  if (!a.lotes.length || !$('mapa').clientWidth) return;
+  const pedidos = a.lotes.map(l => l.id).join();
+  if (pedidos !== lotesPedidos) { lotesPedidos = pedidos; cargarPronostico(); }
+  if (!elMapa) {
+    elMapa = crearMapa($('mapa'), { url: cuenta?.mapaUrl, tocar: detalleDeZona, elegir: elegirLote, leer });
+    elMapa.alCerrar(() => { if (elegido) { elegido = null; pines(); } });
+    elMapa.capas(capas);
+  }
+  elMapa.pronostico(pron);
+  if (pron) elMapa.dia(diaLluvia);
+  pines();
+  $('b-pasar').hidden = $('dias-lluvia').hidden = $('escala').hidden = !pron;
+  $('mapa-pie').innerHTML = pron
+    ? `${api.demo ? 'Pronóstico de ejemplo, no es el clima real.' : `Pronóstico de <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a>, actualizado ${hora(pron.actualizado)}.`} ${pronError ? e(pronError) : 'Tocá un lote o cualquier punto del mapa.'}`
+    : pronError ? e(pronError) : 'Buscando el pronóstico…';
+  if (!pron) return;
+  const maximo = v => Math.max(...a.lotes.map(l => Lluvia.en(pron, v, l.latitud, l.longitud) ?? 0));
+  const boton = (i, nombre, v) => { const mm = Math.round(maximo(v)); return `<button data-dia="${i}" aria-pressed="${i === diaLluvia}"><span>${nombre}</span><b>${mm ? mm + ' mm' : 'seco'}</b><i style="background:${Lluvia.color(mm) ?? 'var(--linea)'}"></i></button>`; };
+  $('dias-lluvia').innerHTML = pron.dias.map((f, i) => boton(i, f === a.hoy ? 'hoy' : corto(f), pron.milimetros[i])).join('') + boton(-1, 'los 7 días', Lluvia.total(pron));
+  $('escala').innerHTML = Lluvia.ESCALA.map(([desde, color], i, t) => `<span><i style="background:${color}"></i>${desde}${t[i + 1] ? ' a ' + t[i + 1][0] : ' o más'}</span>`).join('') + '<span class="nota">mm por día. Desde la línea blanca, 20 mm, se estima que falta piso.</span>';
+}
+
+/** Marcadores, recorridos y lista de lotes: lo que cambia al filtrar, buscar o elegir. */
+function pines() {
+  if (!elMapa || !a?.lotes.length) return;
+  if (!a.maquinas.some(m => m.id === verMaquina)) verMaquina = 0;
   const mueve = new Set((a.propuesta?.cambios ?? []).map(c => a.trabajos.find(t => t.id === c.trabajoId)?.loteId));
-  const lluvias = a.imprevistos.filter(i => i.loteId);
-  let h = lluvias.map(i => { const l = a.lotes.find(x => x.id === i.loteId), [x, y] = px(l); return `<circle class="zona${i.estado === 'SUGERIDO' ? ' sugerida' : ''}" cx="${x}" cy="${y}" r="${Math.max(i.radioKm * esc, 14)}"/>`; }).join('');
-  h += a.maquinas.map(m => { const p = a.trabajos.filter(t => t.maquinaId === m.id).map(t => px(a.lotes.find(l => l.id === t.loteId)).join()); return p.length > 1 ? `<polyline class="ruta" points="${p.join(' ')}"/>` : ''; }).join('');
-  const cajas = a.lotes.map(l => { const [x, y] = px(l); return [x - 8, y - 8, x + 8, y + 8]; });
-  h += a.lotes.map(l => {
-    const [x, y] = px(l), t = a.trabajos.find(z => z.loteId === l.id), w = l.nombre.length * 7.6;
-    const lugares = [[x + 13, y + 5, 'start'], [x - 13, y + 5, 'end'], [x, y + 25, 'middle'], [x, y - 14, 'middle']];
-    const caja = ([tx, ty, an]) => { const i = an === 'start' ? tx : an === 'end' ? tx - w : tx - w / 2; return [i, ty - 13, i + w, ty + 4]; };
-    const ok = lugares.find(q => { const c = caja(q); return c[0] > 4 && c[2] < W - 4 && !cajas.some(o => c[0] < o[2] && c[2] > o[0] && c[1] < o[3] && c[3] > o[1]); }) ?? lugares[0];
-    cajas.push(caja(ok));
-    const color = mueve.has(l.id) ? 'var(--cambio)' : t ? { SIEMBRA: 'var(--siembra)', PULVERIZACION: 'var(--pulv)', COSECHA: 'var(--cosecha)' }[t.labor] : 'var(--fondo)';
-    return `<circle cx="${x}" cy="${y}" r="8" fill="${color}" stroke="var(--tinta)" stroke-width="1.5"/><text x="${ok[0]}" y="${ok[1]}" text-anchor="${ok[2]}">${e(l.nombre)}</text>`;
-  }).join('');
-  h += `<path d="M16 ${H - 14}h${20 * esc}" stroke="var(--suave)" stroke-width="2"/><text class="escala" x="16" y="${H - 22}">20 km</text>`;
-  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
-  svg.innerHTML = h;
-  $('mapa-pie').innerHTML = lluvias.length ? lluvias.map(i => `<b>${i.estado === 'SUGERIDO' ? 'Aviso de lluvia' : 'Sin piso'}</b> en ${e(i.donde)}${i.radioKm ? ` y ${i.radioKm} km a la redonda` : ''}${i.estado === 'SUGERIDO' ? ', sin confirmar' : `, hasta el ${corto(sumar(i.desde, i.dias - 1))}`}`).join('<br>') : 'Sin avisos de lluvia. Las líneas unen los trabajos de cada máquina, en orden.';
+  const valores = pron && (diaLluvia < 0 ? Lluvia.total(pron) : pron.milimetros[diaLluvia]);
+  const mm = l => (pron ? Lluvia.en(pron, valores, l.latitud, l.longitud) ?? 0 : 0);
+  const recorrido = verMaquina ? parada({ id: verMaquina }) : [], orden = new Map();
+  recorrido.forEach((l, i) => orden.set(l.id, [...(orden.get(l.id) ?? []), i + 1]));
+  const clase = l => (mueve.has(l.id) ? 'mueve' : (trabajosDe(l).find(t => !verMaquina || t.maquinaId === verMaquina) ?? trabajosDe(l)[0])?.labor ?? 'libre');
+  const aparece = l => (!verMaquina || orden.has(l.id)) && sinTilde(`${l.nombre} ${l.cliente} ${l.localidad}`).includes(sinTilde(buscado.trim()));
+  elMapa.datos({
+    elegido,
+    lotes: a.lotes.map(l => ({ ...l, dato: mm(l) >= 1 ? `${Math.round(mm(l))} mm` : '', clase: clase(l), orden: orden.get(l.id)?.join('·'), tenue: !aparece(l) })),
+    zonas: a.imprevistos.filter(i => i.loteId).map(i => ({ ...lote(i.loteId), km: i.radioKm, sugerida: i.estado === 'SUGERIDO' })),
+    rutas: capas.rutas ? a.maquinas.filter(m => !verMaquina || m.id === verMaquina)
+      .map(m => ({ clase: m.labor, fuerte: !!verMaquina, puntos: parada(m).map(l => [l.latitud, l.longitud]) })).filter(r => r.puntos.length > 1) : [],
+  });
+  const total = recorrido.slice(1).reduce((s, l, i) => s + km(recorrido[i], l), 0);
+  $('recorrido').textContent = !verMaquina ? '' : !recorrido.length ? 'Esta máquina no tiene trabajos agendados.' : `${plural(recorrido.length, 'trabajo', 'trabajos')}, unos ${Math.round(total)} km entre lotes en línea recta.`;
+  const primero = l => Math.min(...(orden.get(l.id) ?? [999]));
+  const visibles = a.lotes.filter(aparece).sort((x, y) => primero(x) - primero(y) || (trabajosDe(x)[0]?.inicio ?? '9').localeCompare(trabajosDe(y)[0]?.inicio ?? '9'));
+  const h = visibles.map(l => {
+    const t = trabajosDe(l).find(x => !verMaquina || x.maquinaId === verMaquina);
+    return `<li><button data-lote="${l.id}" aria-pressed="${l.id === elegido}"><i class="${clase(l)}">${orden.get(l.id)?.join('·') ?? ''}</i><span><b>${e(l.nombre)}</b><small>${t ? `${LABOR[t.labor]}, ${t.inicio <= a.hoy ? 'en curso' : corto(t.inicio)}` : 'Sin trabajos'}</small></span><em>${mm(l) >= 1 ? Math.round(mm(l)) + ' mm' : ''}</em></button></li>`;
+  }).join('') || '<li class="vacio">Ningún lote coincide.</li>';
+  if ($('lotes').dataset.h !== h) {
+    const foco = document.activeElement?.dataset?.lote;
+    $('lotes').innerHTML = $('lotes').dataset.h = h;
+    if (foco) $('lotes').querySelector(`[data-lote="${foco}"]`)?.focus({ preventScroll: true });
+  }
+}
+
+const sieteDias = (lat, lng) => {
+  const mm = pron.milimetros.map(v => Lluvia.en(pron, v, lat, lng));
+  if (mm[0] === null) return '<p>Este punto queda fuera de las zonas pronosticadas.</p>';
+  const tope = Math.max(20, ...mm);
+  return `<ol class="globo-dias" aria-label="Lluvia prevista">${pron.dias.map((f, i) => `<li><b>${Math.round(mm[i]) || ''}</b><i style="height:${Math.max(2, mm[i] / tope * 44)}px;background:${Lluvia.color(mm[i]) ?? '#c8d5cc'}"></i><span>${f === a.hoy ? 'hoy' : corto(f).slice(0, 3)}</span><small>${Math.round(Lluvia.en(pron, pron.probabilidad[i], lat, lng))}%</small></li>`).join('')}</ol><p class="globo-pie">Milímetros previstos y probabilidad de lluvia</p>`;
+};
+function detalleDeZona(ll) {
+  elMapa.globo(ll, `${pron ? sieteDias(ll.lat, ll.lng) : ''}<div class="acciones"><button data-crear-lote="${ll.lat.toFixed(4)},${ll.lng.toFixed(4)}">Crear un lote acá</button></div>`);
+}
+function elegirLote(id, centrar) {
+  const l = lote(id);
+  if (centrar) {
+    elMapa.ir(l);
+    // En el celular la lista queda debajo del mapa.
+    if ($('mapa').getBoundingClientRect().top < 0) $('mapa').scrollIntoView({ block: 'start' });
+  }
+  elMapa.globo([l.latitud, l.longitud], `<h3>${e(l.nombre)}</h3><p>${e(l.cliente)}. ${e(l.localidad)}, ${l.hectareas} ha</p>
+    ${trabajosDe(l).map(t => `<button class="enlace" data-trabajo="${t.id}">${LABOR[t.labor]} de ${e(t.cultivo)}, ${corto(t.inicio)}</button>`).join('')}
+    ${pron ? sieteDias(l.latitud, l.longitud) : ''}<div class="acciones"><button data-agendar="${l.id}">Agendar acá</button><button data-sinpiso="${l.id}">No hay piso</button></div>`, !centrar);
+  elegido = id;
+  pines();
+}
+function leer(ll) {
+  const mm = ll && pron && capas.colores && matchMedia('(hover:hover)').matches ? Lluvia.en(pron, diaLluvia < 0 ? Lluvia.total(pron) : pron.milimetros[diaLluvia], ll.lat, ll.lng) : null;
+  $('lectura').hidden = mm === null;
+  if (mm !== null) $('lectura').textContent = `${mm < 1 ? 'Seco' : Math.round(mm) + ' mm'}, ${diaLluvia < 0 ? 'en 7 días' : pron.dias[diaLluvia] === a.hoy ? 'hoy' : corto(pron.dias[diaLluvia])}`;
+}
+function agrandar(si) {
+  $('mapa-marco').classList.toggle('grande', si);
+  document.documentElement.classList.toggle('quieta', si);
+  $('b-grande').setAttribute('aria-pressed', si);
+  $('b-grande').textContent = si ? 'Achicar' : 'Agrandar';
+  elMapa?.medir();
+}
+
+function verDia(i) { diaLluvia = i; mapa(); }
+function pararPase() { clearInterval(pase); pase = null; $('b-pasar').textContent = 'Pasar los días'; }
+
+/* --- Fechas posibles --- */
+/** Primera fecha en que la máquina y el lote están libres y no se espera quedar sin piso. */
+function sugerir({ id, maquinaId, loteId, dias, limite }) {
+  const l = lote(loteId), otros = a.trabajos.filter(t => t.id !== id && t.maquinaId === maquinaId);
+  const parado = a.imprevistos.filter(i => i.estado !== 'SUGERIDO' && (i.maquinaId === maquinaId || (i.loteId && km(lote(i.loteId), l) <= Math.max(i.radioKm, 0.01))));
+  const mojado = f => pron && pron.dias.some((g, d) => { const n = sinPiso(previsto(l, d)); return n && entre(g, f) >= 0 && entre(g, f) < n; });
+  for (let n = 0; n < 120; n++) {
+    const ini = sumar(a.hoy, n), dd = Array.from({ length: dias }, (_, i) => sumar(ini, i));
+    if (dd.some(f => otros.some(t => cubre(t.inicio, t.dias, f)) || parado.some(i => cubre(i.desde, i.dias, f)) || mojado(f))) continue;
+    const fin = dd.at(-1);
+    return { fecha: ini, nota: `${corto(ini)}: la máquina está libre${!pron ? '' : fin <= pron.dias.at(-1) ? ' y no se espera quedar sin piso' : ', pero el pronóstico no llega hasta ahí'}.${limite && fin > limite ? ' Termina después de la fecha límite.' : ''}` };
+  }
+  return { nota: 'No encontré lugar en los próximos cuatro meses.' };
+}
+
+/** Abre el formulario ya completo; la decisión sigue siendo de la persona. */
+function anticipar(trabajoId) {
+  const x = riesgos().find(r => r.t.id === trabajoId);
+  if (!x) return;
+  const f = $('f-imprevisto');
+  f.tipo.value = 'LLUVIA';
+  segunTipo();
+  Object.assign($('i-lote'), { value: x.t.loteId });
+  $('i-radio').value = '10';
+  $('i-desde').value = x.f;
+  $('i-dias').value = x.dias;
+  $('i-detalle').value = `Lluvia prevista: ${Math.round(x.mm)} mm`;
+  abrir('d-imprevisto');
 }
 
 function tablero() {
@@ -152,18 +301,21 @@ function tablero() {
   const fechas = Array.from({ length: DIAS }, (_, i) => sumar(base, i));
   $('t-agenda').textContent = `Agenda del ${corto(base)} al ${corto(fechas[DIAS - 1])}`;
   $('b-antes').disabled = !pagina;
+  const mojados = new Map(riesgos().map(x => [x.t.id, x]));
+  const ha = a.trabajos.reduce((s, t) => s + t.hectareas, 0), tarde = a.trabajos.filter(t => sumar(t.inicio, t.dias - 1) > t.limite).length;
+  $('resumen').textContent = !a.trabajos.length ? '' : [`${plural(a.trabajos.length, 'trabajo', 'trabajos')}, ${ha.toLocaleString('es-AR')} ha`, mojados.size && `${mojados.size} con lluvia prevista`, tarde && `${plural(tarde, 'termina', 'terminan')} fuera de plazo`].filter(Boolean).join('. ') + '.';
   let fila = 2;
   let h = '<div class="maquina" style="border:0;grid-row:1;grid-column:1"></div>' + fechas.map((f, i) =>
     `<div class="dia${clase(f)}${f === a.hoy ? ' hoyes' : ''}" style="grid-row:1;grid-column:${i + 2}">${f === a.hoy ? 'hoy' : dia(f).toLocaleDateString('es-AR', { weekday: 'short' })}<b>${dia(f).getDate()}/${dia(f).getMonth() + 1}</b></div>`).join('');
   for (const m of a.maquinas) {
     const entran = a.trabajos.filter(t => cambios.get(t.id)?.maquinaNuevaId === m.id), carriles = entran.length ? 2 : 1;
     h += `<div class="maquina" style="grid-row:${fila}/span ${carriles};grid-column:1">${e(m.nombre)}<small>${LABOR[m.labor]}</small></div>`;
-    h += fechas.map((f, i) => `<div class="celda${clase(f)}${rotura(m, f) ? ' rota' : ''}" style="grid-row:${fila}/span ${carriles};grid-column:${i + 2}"></div>`).join('');
+    h += fechas.map((f, i) => `<div class="celda${clase(f)}${rotura(m, f) ? ' rota' : ''}" data-maquina="${m.id}" data-fecha="${f}" style="grid-row:${fila}/span ${carriles};grid-column:${i + 2}"></div>`).join('');
     const ficha = (t, inicio, carril, tipo) => {
       const ini = entre(base, inicio), desde = Math.max(0, ini), hasta = Math.min(DIAS, ini + t.dias);
       if (hasta <= desde) return '';
       const uno = hasta - desde === 1;
-      return `<button class="trabajo ${tipo}${uno ? ' uno' : ''}" data-trabajo="${t.id}" title="${e(t.lote)}, ${e(t.cliente)}. Límite ${corto(t.limite)}" style="grid-row:${fila + carril};grid-column:${desde + 2}/${hasta + 2}"><b>${e(t.lote)}</b><span>${e(t.cultivo)}</span>${uno ? '' : `<span>límite ${corto(t.limite)}</span>`}</button>`;
+      return `<button class="trabajo ${tipo}${uno ? ' uno' : ''}" data-trabajo="${t.id}" title="${e(t.lote)}, ${e(t.cliente)}. Límite ${corto(t.limite)}" style="grid-row:${fila + carril};grid-column:${desde + 2}/${hasta + 2}"><b>${e(t.lote)}</b><span>${e(t.cultivo)}</span>${uno ? '' : `<span>límite ${corto(t.limite)}</span>`}${mojados.has(t.id) ? `<em title="Lluvia prevista el ${corto(mojados.get(t.id).f)}">${Math.round(mojados.get(t.id).mm)} mm</em>` : ''}</button>`;
     };
     h += a.trabajos.filter(t => t.maquinaId === m.id).map(t => ficha(t, t.inicio, 0, cambios.has(t.id) ? 'sale' : t.labor)).join('');
     h += entran.map(t => ficha(t, cambios.get(t.id).inicioNuevo, 1, 'entra')).join('');
@@ -203,7 +355,7 @@ function porDia() {
 }
 
 function efecto() {
-  const mm = +$('s-lluvia').value, hu = +$('s-humedad').value, n = mm >= 60 ? 3 : mm >= 35 ? 2 : mm >= 20 || hu >= 38 ? 1 : 0;
+  const mm = +$('s-lluvia').value, hu = +$('s-humedad').value, n = sinPiso(mm, hu);
   $('s-efecto').textContent = n ? `Con esta lectura se sugieren ${plural(n, 'día', 'días')} sin piso, salvo que el lote ya tenga un aviso.` : 'Con esta lectura no se genera ningún aviso.';
 }
 
@@ -212,7 +364,7 @@ function opciones() {
   const maquinas = a.maquinas.map(m => `<option value="${m.id}">${e(m.nombre)}</option>`).join('');
   const pueblos = [...new Set(a.lotes.map(l => l.localidad))].sort().map(p => `<option value="${e(p)}">`).join('');
   if ($('localidades').innerHTML !== pueblos) $('localidades').innerHTML = pueblos;
-  for (const [id, h] of [['s-lote', lotes], ['i-lote', lotes], ['n-lote', lotes], ['i-maquina', maquinas], ['n-maquina', maquinas]]) {
+  for (const [id, h] of [['s-lote', lotes], ['i-lote', lotes], ['n-lote', lotes], ['i-maquina', maquinas], ['n-maquina', maquinas], ['ver-maquina', '<option value="0">Todas las máquinas</option>' + maquinas], ['p-maquina', '<option value="0">Todas las máquinas</option>' + maquinas]]) {
     const s = $(id), v = s.value;
     if (s.dataset.h !== h) { s.dataset.h = h; s.innerHTML = h; if (v) s.value = v; }
   }
@@ -244,19 +396,24 @@ function listas() {
   $('historial').innerHTML = a.historial.map(x => `<li>${e(x.texto)}<small>${hora(x.creado)}</small></li>`).join('');
 }
 
-function detalle(id) {
+function detalle(id, destino) {
   const t = a.trabajos.find(x => x.id === id);
   if (!t) return;
   $('detalle').innerHTML = `<h2>${e(t.lote)}</h2><dl><dt>Labor</dt><dd>${LABOR[t.labor]} de ${e(t.cultivo)}</dd><dt>Cliente</dt><dd>${e(t.cliente)}</dd>
     <dt>Lugar</dt><dd>${e(t.localidad)}, ${t.hectareas} ha</dd><dt>Fechas</dt><dd>${corto(t.inicio)} al ${corto(sumar(t.inicio, t.dias - 1))}</dd><dt>Límite</dt><dd>${corto(t.limite)}</dd></dl>
-    <div class="acciones"><button class="fuerte" data-cierre="hecho" data-id="${t.id}">Marcar terminado</button><button data-cierre="cancelado" data-id="${t.id}">Cancelar el trabajo</button><button data-cerrar>Volver</button></div>`;
-  $('d-detalle').showModal();
+    ${a.propuesta ? '<p class="nota">Para moverlo a mano, primero aprobá o descartá la agenda propuesta.</p>' : `<form id="f-mover" data-id="${t.id}"><h3>Mover</h3><div class="dos">
+      <label>Máquina <select id="v-maquina" name="maquinaId">${a.maquinas.filter(m => m.labor === t.labor).map(m => `<option value="${m.id}"${m.id === (destino?.maquinaId ?? t.maquinaId) ? ' selected' : ''}>${e(m.nombre)}</option>`).join('')}</select></label>
+      <label>Empieza <input id="v-inicio" name="inicio" type="date" min="${a.hoy}" value="${destino?.inicio ?? t.inicio}" required></label></div>
+      <p id="v-nota" class="nota" aria-live="polite">Si cambia la fecha, el cliente tiene que confirmarla de nuevo.</p><p class="error" role="alert"></p>
+      <div class="acciones"><button class="fuerte">Mover</button><button type="button" data-sugerir="v">Sugerir fecha</button></div></form>`}
+    <div class="acciones"><button data-cierre="hecho" data-id="${t.id}">Marcar terminado</button><button data-cierre="cancelado" data-id="${t.id}">Cancelar el trabajo</button><button data-cerrar>Volver</button></div>`;
+  if (!$('d-detalle').open) $('d-detalle').showModal();
 }
 
 /* Lo que ve el cliente al abrir el enlace. */
 async function vistaCliente(token) {
   $('toast').classList.remove('ver');
-  clearTimeout(reloj);
+  frenar();
   mostrar('cliente');
   const volver = a ? '<button type="button" class="enlace" data-volver>Volver a la agenda del contratista</button>' : '';
   let c;
@@ -288,9 +445,21 @@ function segunTipo() {
 
 document.addEventListener('click', async ev => {
   const b = ev.target.closest('button');
-  if (!b) return;
+  if (!b || recienArrastrado) return;
   const d = b.dataset;
-  if (d.abrir) abrir(d.abrir);
+  if (d.dia) { pararPase(); verDia(+d.dia); document.querySelector(`[data-dia="${d.dia}"]`)?.focus(); }
+  else if (d.lote) { pararPase(); elegirLote(+d.lote, true); }
+  else if (d.crearLote) { const [lat, lng] = d.crearLote.split(','); $('l-latitud').value = lat; $('l-longitud').value = lng; abrir('d-lote'); }
+  else if (d.agendar) { $('n-lote').value = d.agendar; abrir('d-trabajo'); }
+  else if (d.sinpiso) { $('f-imprevisto').tipo.value = 'LLUVIA'; segunTipo(); $('i-lote').value = d.sinpiso; $('i-desde').value = a.hoy; abrir('d-imprevisto'); }
+  else if (d.sugerir) {
+    const t = d.sugerir === 'v' ? a.trabajos.find(x => x.id === +$('f-mover').dataset.id) : { loteId: +$('n-lote').value, dias: +$('n-dias').value || 1 };
+    const r = sugerir({ ...t, maquinaId: +$(d.sugerir + '-maquina').value });
+    if (r.fecha) $(d.sugerir + '-inicio').value = r.fecha;
+    $(d.sugerir + '-nota').textContent = r.nota;
+  }
+  else if (d.anticipar) anticipar(+d.anticipar);
+  else if (d.abrir) abrir(d.abrir);
   else if (d.ir) $(d.ir).scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
   else if ('cerrar' in d) b.closest('dialog').close();
   else if ('volver' in d) { history.replaceState(null, '', location.pathname); a = null; iniciar(); }
@@ -320,6 +489,85 @@ for (const [boton, dialogo] of [['b-imprevisto', 'd-imprevisto'], ['b-trabajo', 
   abrir(dialogo);
 };
 $('f-imprevisto').onchange = segunTipo;
+$('d-detalle').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const f = ev.target, t = a.trabajos.find(x => x.id === +f.dataset.id), c = datos(f);
+  if (c.inicio === t.inicio && c.maquinaId === t.maquinaId) { f.querySelector('.error').textContent = 'Elegí otra fecha u otra máquina.'; return; }
+  if (await hacer(`trabajos/${t.id}/mover`, c, f.querySelector('.error'))) { $('d-detalle').close(); avisar(c.inicio === t.inicio ? 'Trabajo movido' : 'Trabajo movido. Falta avisar al cliente'); }
+});
+
+/* --- Mapa: controles --- */
+$('buscar').oninput = ev => { buscado = ev.target.value; pines(); };
+$('ver-maquina').onchange = ev => { verMaquina = +ev.target.value; elMapa.cerrarGlobo(); pines(); };
+$('b-todo').onclick = () => { elMapa.cerrarGlobo(); elMapa.verTodo(); };
+$('b-grande').onclick = () => agrandar(!$('mapa-marco').classList.contains('grande'));
+$('capas').onchange = ev => { capas[ev.target.name] = ev.target.checked; elMapa.capas(capas); pines(); };
+$('c-gotas').hidden = matchMedia('(prefers-reduced-motion:reduce)').matches;
+addEventListener('keydown', ev => { if (ev.key === 'Escape' && $('mapa-marco').classList.contains('grande') && !document.querySelector('dialog[open]')) agrandar(false); });
+document.addEventListener('pointerdown', ev => { if (!ev.target.closest('#capas')) $('capas').open = false; });
+
+/* --- Parte de la semana --- */
+function parte() {
+  const cual = +$('p-maquina').value, hasta = sumar(a.hoy, 6);
+  const texto = a.maquinas.filter(m => !cual || m.id === cual).map(m => {
+    const mios = a.trabajos.filter(t => t.maquinaId === m.id && t.inicio <= hasta && sumar(t.inicio, t.dias - 1) >= a.hoy).sort((x, y) => x.inicio.localeCompare(y.inicio));
+    return `*${m.nombre}*\n` + (mios.map(t => {
+      const l = lote(t.loteId), fin = sumar(t.inicio, t.dias - 1), moja = pron?.dias.map((f, d) => [f, previsto(l, d)]).filter(([f, mm]) => cubre(t.inicio, t.dias, f) && mm >= 5).sort((x, y) => y[1] - x[1])[0];
+      return `- ${corto(t.inicio)}${t.dias > 1 ? ' al ' + corto(fin) : ''}: ${LABOR[t.labor].toLowerCase()} de ${t.cultivo} en ${t.lote}, ${t.localidad} (${t.hectareas} ha)${moja ? `. Lluvia prevista: ${Math.round(moja[1])} mm el ${corto(moja[0])}` : ''}\n  https://maps.google.com/?q=${l.latitud},${l.longitud}`;
+    }).join('\n') || '- Sin trabajos');
+  }).join('\n\n');
+  $('p-texto').value = `Trabajos del ${corto(a.hoy)} al ${corto(hasta)}\n\n${texto}`;
+  enlazarParte();
+}
+const enlazarParte = () => { $('p-whatsapp').href = 'https://wa.me/?text=' + encodeURIComponent($('p-texto').value); };
+$('b-parte').onclick = () => { if (!a) return; parte(); abrir('d-parte'); };
+$('p-maquina').onchange = parte;
+$('p-texto').oninput = enlazarParte;
+$('f-parte').onsubmit = async ev => {
+  ev.preventDefault();
+  try { await navigator.clipboard.writeText($('p-texto').value); $('d-parte').close(); avisar('Parte copiado'); }
+  catch { $('p-texto').select(); ev.target.querySelector('.error').textContent = 'No pude copiar solo. Ya quedó seleccionado: copialo con el teclado.'; }
+};
+
+/* --- Arrastrar un trabajo en la agenda. Al soltar se abre el detalle; nada cambia sin confirmarlo. --- */
+let arrastre = null, recienArrastrado = false;
+$('tablero').addEventListener('pointerdown', ev => {
+  const n = ev.target.closest('.trabajo');
+  // Con el dedo se desplaza la grilla: ahí se mueve desde el detalle.
+  if (!n || ev.pointerType === 'touch' || ev.button || a.propuesta) return;
+  const t = a.trabajos.find(x => x.id === +n.dataset.trabajo), base = sumar(a.hoy, pagina * DIAS), r = n.getBoundingClientRect();
+  const ancho = r.width / Math.max(1, Math.min(t.dias, entre(t.inicio, sumar(base, DIAS))) - Math.max(0, entre(t.inicio, base)));
+  arrastre = { n, t, x: ev.clientX, y: ev.clientY, dia: Math.floor((ev.clientX - r.left) / ancho) + Math.max(0, entre(t.inicio, base)), celda: null };
+});
+addEventListener('pointermove', ev => {
+  if (!arrastre) return;
+  const { n, t, x, y } = arrastre, dx = ev.clientX - x, dy = ev.clientY - y;
+  if (!arrastre.va && Math.hypot(dx, dy) < 7) return;
+  arrastre.va = true;
+  frenar(); // un refresco redibujaría la agenda en medio del movimiento
+  n.classList.add('lleva');
+  n.style.translate = `${dx}px ${dy}px`;
+  const c = document.elementsFromPoint(ev.clientX, ev.clientY).find(q => q.matches('.celda'));
+  document.querySelectorAll('.celda.destino').forEach(q => q.classList.remove('destino'));
+  const inicio = c && sumar(c.dataset.fecha, -arrastre.dia), m = c && a.maquinas.find(q => q.id === +c.dataset.maquina);
+  arrastre.celda = m?.labor === t.labor && inicio >= a.hoy ? { maquinaId: m.id, inicio } : null;
+  if (arrastre.celda) for (let i = 0; i < t.dias; i++) document.querySelector(`.celda[data-maquina="${m.id}"][data-fecha="${sumar(inicio, i)}"]`)?.classList.add('destino');
+});
+function soltar() {
+  if (!arrastre) return;
+  const { n, t, va, celda } = arrastre;
+  arrastre = null;
+  n.classList.remove('lleva');
+  n.style.translate = '';
+  document.querySelectorAll('.celda.destino').forEach(q => q.classList.remove('destino'));
+  if (!va) return;
+  recienArrastrado = true;
+  setTimeout(() => { recienArrastrado = false; });
+  refrescar();
+  if (celda && (celda.inicio !== t.inicio || celda.maquinaId !== t.maquinaId)) detalle(t.id, celda);
+}
+addEventListener('pointerup', soltar);
+addEventListener('pointercancel', () => { if (arrastre) { arrastre.celda = null; soltar(); } });
 const NUMEROS = ['loteId', 'maquinaId', 'radioKm', 'dias', 'lluviaMm', 'humedadPct', 'hectareas', 'latitud', 'longitud'];
 const datos = f => Object.fromEntries([...new FormData(f)].map(([k, v]) => [k, v === '' ? null : NUMEROS.includes(k) ? +v : v]));
 for (const [f, ruta, listo] of [['f-imprevisto', 'imprevistos', 'Imprevisto registrado'], ['f-trabajo', 'trabajos', 'Trabajo agendado'], ['f-lote', 'lotes', 'Lote guardado'], ['f-maquina', 'maquinas', 'Máquina guardada'], ['f-cambio', 'cuenta/clave', 'Clave cambiada']]) $(f).onsubmit = async ev => {
@@ -334,8 +582,15 @@ $('l-localidad').onchange = ev => {
 };
 $('b-antes').onclick = () => { pagina = Math.max(0, pagina - 1); tablero(); porDia(); };
 $('b-despues').onclick = () => { pagina++; tablero(); porDia(); };
-const medidas = new ResizeObserver(() => { if (a && !$('contratista').hidden) { mapa(); flechas(); } });
-medidas.observe($('mapa-marco'));
+const medidas = new ResizeObserver(() => { if (a && !$('contratista').hidden) { if (elMapa) elMapa.medir(); else mapa(); flechas(); } });
+medidas.observe($('s-mapa'));
+$('b-pasar').onclick = () => {
+  if (pase) { pararPase(); return; }
+  $('b-pasar').textContent = 'Detener';
+  elMapa.cerrarGlobo();
+  verDia(0);
+  pase = setInterval(() => { if (diaLluvia >= pron.dias.length - 1) pararPase(); else verDia(diaLluvia + 1); }, 1300);
+};
 medidas.observe($('tablero'));
 $('f-clave').onsubmit = async ev => {
   ev.preventDefault();
@@ -351,9 +606,9 @@ $('b-salir').onclick = async () => { try { await api.salir(); } catch { /* si ya
 
 /* Guía: señala partes reales de la pantalla, las que se ven en ese tamaño. */
 const PASOS = [
-  ['#avisos > *, #s-hoy .columna', 'Qué necesita tu atención', 'Acá aparecen los avisos de lluvia y las agendas propuestas. Si no hay nada pendiente, ves qué hace hoy cada máquina.'],
-  ['#mapa-marco', 'A quién alcanza la lluvia', 'El círculo marca los lotes sin piso. En naranja, los trabajos que habría que mover.'],
-  ['#tablero, #porDia', 'La agenda', 'Cada trabajo muestra su fecha límite. Tocalo para ver el detalle o marcarlo como terminado.'],
+  ['#avisos > *, .hoja', 'Qué necesita tu atención', 'Acá aparecen los avisos de lluvia y las agendas propuestas. Si no hay nada pendiente, ves qué hace hoy cada máquina.'],
+  ['#mapa-marco', 'La lluvia que viene', 'El color muestra cuánto se espera en cada zona. Elegí un día o tocá un lote para ver sus trabajos y agendar ahí. Los círculos son zonas donde ya no hay piso.'],
+  ['#tablero, #porDia', 'La agenda', 'Cada trabajo muestra su fecha límite. Tocalo para moverlo o marcarlo como terminado. Con el mouse también podés arrastrarlo.'],
   ['#b-imprevisto', 'Cuando algo cambia', 'Avisá que no hay piso o que se rompió una máquina. Se calcula una agenda nueva y no cambia nada hasta que la apruebes.'],
   ['#s-clientes', 'El acuerdo con el cliente', 'Al aprobar tenés un mensaje listo para WhatsApp. El cliente acepta o pide otra fecha desde un enlace, sin crear una cuenta.'],
 ];
@@ -435,7 +690,7 @@ if (api.demo) {
   $('f-cambio').hidden = true;
   for (const [id, accion, texto] of [['b-reiniciar', 'reiniciar', 'Volviste a los datos de ejemplo'], ['b-vaciar', 'vaciar', 'Agenda vacía']]) {
     $(id).hidden = false;
-    $(id).onclick = () => { api[accion](); $('d-cuenta').close(); pagina = 0; a = null; refrescar(); avisar(texto); };
+    $(id).onclick = () => { api[accion](); $('d-cuenta').close(); pagina = 0; a = null; pron = null; lotesPedidos = ''; diaLluvia = 0; refrescar(); avisar(texto); };
   }
   $('pie').textContent = 'Demo con datos inventados que se guardan solo en este navegador. ' + $('pie').textContent;
 }

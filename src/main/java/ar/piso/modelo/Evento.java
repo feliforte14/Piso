@@ -8,7 +8,7 @@ import java.time.OffsetDateTime;
 public class Evento {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-    @ManyToOne
+    @ManyToOne(fetch = FetchType.LAZY)
     private Trabajo trabajo;
     private String texto;
     private OffsetDateTime creado = OffsetDateTime.now();

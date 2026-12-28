@@ -47,6 +47,12 @@ public class AgendaApi {
     }
 
     @POST
+    @Path("trabajos/{id}/mover")
+    public void mover(@PathParam("id") Long id, @Valid @NotNull(message = "Faltan los datos.") Pedidos.Mudanza p) {
+        agenda.moverTrabajo(id, p.maquinaId, p.inicio);
+    }
+
+    @POST
     @Path("trabajos/{id}/{estado: hecho|cancelado}")
     public void cerrarTrabajo(@PathParam("id") Long id, @PathParam("estado") String estado) {
         agenda.cerrarTrabajo(id, Trabajo.Estado.valueOf(estado.toUpperCase()));

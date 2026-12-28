@@ -3,20 +3,15 @@ package ar.piso.servicio;
 import ar.piso.modelo.*;
 import jakarta.ejb.EJB;
 import jakarta.ejb.Stateless;
-import java.security.SecureRandom;
-import java.time.Duration;
 import java.time.LocalDate;
-import java.util.Base64;
 
 /** Aprobación de la nueva agenda y acuerdo con cada cliente. */
 @Stateless
 public class Propuestas {
-    private static final SecureRandom AZAR = new SecureRandom();
-
     @EJB
     private Repositorio repo;
     @EJB
-    private Colas colas;
+    private Acuerdos acuerdos;
     @EJB
     private Agenda agenda;
 
@@ -33,7 +28,7 @@ public class Propuestas {
             repo.guardar(new Evento(t, "Se movió " + Texto.describir(t) + " del " + Texto.fecha(c.getInicioAnterior())
                     + " al " + Texto.fecha(c.getInicioNuevo()) + "."));
             if (!c.getInicioAnterior().equals(c.getInicioNuevo())) {
-                pedirConfirmacion(c);
+                acuerdos.pedir(t, c.getInicioAnterior());
             }
         }
     }
@@ -83,12 +78,6 @@ public class Propuestas {
         }
     }
 
-    private void pedirConfirmacion(Cambio cambio) {
-        repo.confirmacionesDe(cambio.getTrabajo()).forEach(Confirmacion::reemplazar);
-        var c = repo.guardar(new Confirmacion(cambio.getTrabajo(), nuevoToken(), cambio.getInicioAnterior()));
-        colas.recordarConfirmacion(c.getId(), demoraRecordatorio());
-    }
-
     /** Alguien pudo agendar algo en el hueco mientras la propuesta esperaba. */
     private boolean sigueLibre(Propuesta p) {
         var movidos = p.getCambios().stream().map(c -> c.getTrabajo().getId()).toList();
@@ -105,15 +94,5 @@ public class Propuestas {
             throw ReglaException.conflicto("Esa propuesta ya no está pendiente.");
         }
         return p;
-    }
-
-    private static Duration demoraRecordatorio() {
-        return Duration.parse(System.getenv().getOrDefault("PISO_RECORDATORIO", "PT24H"));
-    }
-
-    private static String nuevoToken() {
-        byte[] b = new byte[24];
-        AZAR.nextBytes(b);
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(b);
     }
 }

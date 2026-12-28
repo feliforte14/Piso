@@ -17,6 +17,7 @@ window.api = (() => {
     entrar: (email, clave) => pedir('publico/sesion', { email, clave }),
     salir: () => pedir('cuenta/salir', {}),
     cuenta: () => pedir('cuenta'),
+    pronostico: () => pedir('pronostico'),
     ver: () => pedir('agenda'),
     enviar: (ruta, cuerpo = {}) => pedir(ruta, cuerpo),
     pedido: token => pedir('publico/confirmaciones/' + encodeURIComponent(token)),

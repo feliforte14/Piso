@@ -3,9 +3,10 @@
 <head>
 <meta charset="utf-8">
 <title>Piso, agenda de labores</title>
-<meta name="claude:search" content="Agenda de labores para contratistas rurales. Muestra los trabajos por máquina, un mapa de los lotes con el alcance de la lluvia y, cuando llueve o se rompe un equipo, propone una agenda nueva y pide la conformidad de cada cliente. Tablero ancho con filas por máquina, menú lateral verde oscuro, tarjetas blancas y acentos lima y naranja. Similar a un planificador de turnos o un diagrama de Gantt.">
+<meta name="claude:search" content="Agenda de labores para contratistas rurales. Muestra los trabajos por máquina, un mapa con la lluvia prevista por zona para siete días y, cuando llueve o se rompe un equipo, propone una agenda nueva y pide la conformidad de cada cliente. Tablero ancho con filas por máquina, menú lateral verde oscuro, tarjetas blancas y acentos lima y naranja. Similar a un planificador de turnos o un diagrama de Gantt.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="vendor/leaflet.css">
 <link rel="stylesheet" href="estilo.css">
 </head>
 <body>
@@ -25,19 +26,37 @@
   </header>
 
   <div class="ancho frente" id="s-hoy">
-    <div class="columna">
-      <section id="avisos" aria-live="polite"></section>
-      <section><h2 id="t-hoy">Hoy en el campo</h2><ul id="hoy" class="hoy"></ul></section>
-    </div>
-    <figure id="mapa-marco">
-      <svg id="mapa" role="img" aria-label="Ubicación de los lotes y alcance de la lluvia"></svg>
-      <figcaption id="mapa-pie"></figcaption>
-    </figure>
+    <section id="avisos" aria-live="polite"></section>
+    <section class="hoja"><h2 id="t-hoy">Hoy en el campo</h2><ul id="hoy" class="hoy"></ul></section>
   </div>
 
+  <section class="ancho" id="s-mapa" aria-labelledby="t-mapa"><div id="mapa-marco">
+    <div class="mapa-cabeza"><div><h2 id="t-mapa">Lluvia prevista</h2><p id="mapa-pie" class="nota"></p></div>
+      <div class="acciones"><button id="b-pasar">Pasar los días</button><button id="b-grande" aria-pressed="false">Agrandar</button></div></div>
+    <div id="dias-lluvia" class="dias-lluvia" role="group" aria-label="Día del pronóstico"></div>
+    <div class="mapa-cuerpo">
+      <div class="mapa-caja">
+        <div id="mapa" role="region" aria-label="Mapa de lotes y lluvia prevista"></div>
+        <output id="lectura" hidden></output>
+        <div class="mapa-botones"><button id="b-todo">Ver todos</button>
+          <details id="capas"><summary>Capas</summary><div>
+            <label><input type="checkbox" name="colores" checked> Lluvia</label>
+            <label id="c-gotas"><input type="checkbox" name="gotas" checked> Gotas</label>
+            <label><input type="checkbox" name="nombres" checked> Nombres</label>
+            <label><input type="checkbox" name="rutas" checked> Recorridos</label></div></details></div>
+      </div>
+      <aside class="mapa-lado" aria-label="Lotes">
+        <div class="filtros"><input id="buscar" type="search" placeholder="Buscar lote o cliente" aria-label="Buscar lote o cliente"><select id="ver-maquina" aria-label="Máquina"></select></div>
+        <p id="recorrido" class="nota" aria-live="polite"></p>
+        <ul id="lotes" class="lotes"></ul>
+      </aside>
+    </div>
+    <div id="escala" class="escala"></div>
+  </div></section>
+
   <section class="agenda" id="s-agenda" aria-labelledby="t-agenda">
-    <div class="ancho barra"><h2 id="t-agenda">Agenda</h2>
-      <div class="acciones"><button id="b-antes" aria-label="Días anteriores">Anteriores</button><button id="b-despues" aria-label="Días siguientes">Siguientes</button></div></div>
+    <div class="ancho barra"><div><h2 id="t-agenda">Agenda</h2><p id="resumen" class="nota"></p></div>
+      <div class="acciones"><button id="b-parte">Parte de la semana</button><button id="b-antes" aria-label="Días anteriores">Anteriores</button><button id="b-despues" aria-label="Días siguientes">Siguientes</button></div></div>
     <div id="tablero" class="tablero" tabindex="0" role="region" aria-label="Agenda por máquina"></div>
     <div id="porDia" class="ancho por-dia"></div>
   </section>
@@ -60,7 +79,7 @@
   </div></div>
   <footer class="ancho"><span id="pie">Los umbrales de lluvia y humedad son de ejemplo: hay que calibrarlos en cada campo.</span></footer>
 </main>
-<nav id="abajo" aria-label="Secciones" hidden><button data-ir="s-hoy">Hoy</button><button data-ir="s-agenda">Agenda</button><button data-ir="s-clientes">Clientes<span id="n-clientes"></span></button><button data-ir="s-historial">Historial</button></nav>
+<nav id="abajo" aria-label="Secciones" hidden><button data-ir="s-hoy">Hoy</button><button data-ir="s-mapa">Mapa</button><button data-ir="s-agenda">Agenda</button><button data-ir="s-clientes">Clientes<span id="n-clientes"></span></button><button data-ir="s-historial">Historial</button></nav>
 <div id="guia" role="dialog" aria-modal="true" aria-labelledby="g-titulo" hidden><div id="g-foco"></div><div id="g-globo"><p id="g-paso" class="nota"></p><h2 id="g-titulo" tabindex="-1"></h2><p id="g-texto"></p><div class="acciones"><button class="fuerte" id="g-sigue">Siguiente</button><button id="g-atras">Anterior</button><button id="g-saltar" class="enlace">Saltar</button></div></div></div>
 <p id="toast" role="status"></p>
 
@@ -124,6 +143,7 @@
       <label>Días de trabajo <input id="n-dias" name="dias" type="number" min="1" max="30" value="1" required></label>
     </div>
     <label>Fecha límite <input id="n-limite" name="limite" type="date" required></label>
+    <div class="sugerencia"><button type="button" data-sugerir="n">Sugerir fecha</button><p id="n-nota" class="nota" aria-live="polite"></p></div>
     <p class="error" role="alert"></p>
     <div class="acciones"><button class="fuerte">Agendar</button><button type="button" data-cerrar>Volver</button></div>
   </form>
@@ -180,6 +200,18 @@
 
 <dialog id="d-detalle"><div id="detalle"></div></dialog>
 
+<dialog id="d-parte" aria-labelledby="t-parte">
+  <form id="f-parte">
+    <h2 id="t-parte">Parte de la semana</h2>
+    <label>Para <select id="p-maquina"></select></label>
+    <label>Mensaje <textarea id="p-texto" rows="12"></textarea></label>
+    <p class="error" role="alert"></p>
+    <div class="acciones"><button class="fuerte">Copiar</button><a class="boton" id="p-whatsapp" target="_blank" rel="noopener">Abrir en WhatsApp</a><button type="button" data-cerrar>Volver</button></div>
+  </form>
+</dialog>
+
+<script src="vendor/leaflet.js"></script>
+<script src="mapa.js"></script>
 <script src="api.js"></script>
 <script src="app.js"></script>
 </body>

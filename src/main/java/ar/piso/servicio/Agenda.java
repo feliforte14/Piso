@@ -10,6 +10,8 @@ import java.time.LocalDate;
 public class Agenda {
     @EJB
     private Repositorio repo;
+    @EJB
+    private Acuerdos acuerdos;
 
     public Long crearTrabajo(Long loteId, Long maquinaId, String cultivo, LocalDate inicio, int dias, LocalDate limite) {
         if (inicio.isBefore(Reloj.hoy())) {
@@ -35,6 +37,38 @@ public class Agenda {
                           double latitud, double longitud, int hectareas) {
         var c = repo.guardar(new Cliente(cliente, telefono));
         return repo.guardar(new Lote(c, nombre, localidad, latitud, longitud, hectareas)).getId();
+    }
+
+    /** Cambio a mano. Si varía la fecha, hay que volver a acordarla con el cliente. */
+    public void moverTrabajo(Long id, Long maquinaId, LocalDate inicio) {
+        if (inicio.isBefore(Reloj.hoy())) {
+            throw ReglaException.invalido("La fecha de inicio ya pasó.");
+        }
+        repo.bloquearAgenda();
+        if (repo.propuestaPendiente().isPresent()) {
+            throw ReglaException.conflicto("Primero aprobá o descartá la agenda propuesta.");
+        }
+        var t = repo.exigir(Trabajo.class, id, "ese trabajo");
+        if (t.getEstado() != Trabajo.Estado.PROGRAMADO) {
+            throw ReglaException.conflicto("Ese trabajo ya estaba cerrado.");
+        }
+        var maquina = repo.exigir(Maquina.class, maquinaId, "esa máquina");
+        if (maquina.getLabor() != t.getMaquina().getLabor()) {
+            throw ReglaException.invalido(maquina.getNombre() + " no hace esa labor.");
+        }
+        var anterior = t.getInicio();
+        var maquinaAnterior = t.getMaquina();
+        if (anterior.equals(inicio) && maquinaAnterior.getId().equals(maquinaId)) {
+            return;
+        }
+        t.mover(maquina, inicio);
+        exigirLibre(t, inicio);
+        if (anterior.equals(inicio)) {
+            repo.guardar(new Evento(t, "Se pasó " + Texto.describir(t) + " de " + maquinaAnterior.getNombre() + " a " + maquina.getNombre() + "."));
+            return;
+        }
+        repo.guardar(new Evento(t, "Se movió " + Texto.describir(t) + " del " + Texto.fecha(anterior) + " al " + Texto.fecha(inicio) + "."));
+        acuerdos.pedir(t, anterior);
     }
 
     public void cerrarTrabajo(Long id, Trabajo.Estado estado) {

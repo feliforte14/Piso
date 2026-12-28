@@ -24,9 +24,9 @@ button:disabled{opacity:.5;cursor:default}button.enlace{border:0;padding:0 4px;t
 .nota,.vacio{color:var(--suave);font-size:15px}.error{color:var(--mal);font-weight:600}.error:empty{display:none}
 
 /* Frente: qué pasa hoy y dónde */
-.frente{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:28px;padding-block:24px}
-.frente:has(figure[hidden]){grid-template-columns:minmax(0,760px)}
-.columna{display:grid;gap:20px;align-content:start}.columna>section:last-child{background:var(--fondo);border-radius:16px;padding:20px 20px 8px}.columna>section:last-child:has(h2[hidden]){display:none}
+.frente{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:20px;padding-block:24px 20px;align-items:start}
+.frente:has(#avisos:empty){grid-template-columns:minmax(0,1fr)}
+.hoja{background:var(--fondo);border-radius:16px;padding:20px 20px 8px}.hoja:has(h2[hidden]){display:none}
 #avisos{display:grid;gap:14px}#avisos:empty{display:none}
 #avisos>*{border-radius:16px;padding:22px;display:grid;gap:16px}#avisos h2{margin-bottom:4px;font-size:26px}
 .lluvia{background:var(--aguafondo)}.lluvia .acciones{align-items:end}.lluvia label{width:132px}
@@ -37,11 +37,49 @@ button:disabled{opacity:.5;cursor:default}button.enlace{border:0;padding:0 4px;t
 #avisos .aviso-error{background:var(--panel);color:var(--mal);font-weight:600}
 .hoy{list-style:none;margin:0;padding:0}.hoy li{display:grid;grid-template-columns:minmax(0,150px) minmax(0,1fr);gap:2px 16px;padding:12px 0;border-top:1px solid var(--linea)}
 .hoy small{display:block;color:var(--suave);font-size:15px}.hoy .parada{color:var(--mal);font-weight:600}
-figure{margin:0;background:var(--cielo);border-radius:16px;overflow:hidden;display:flex;flex-direction:column;min-height:400px}
-#mapa{flex:1;width:100%;min-height:340px;display:block}figcaption{padding:12px 18px 16px;font-size:15px}
-#mapa text{font:600 14px Figtree,system-ui,sans-serif;fill:var(--tinta);paint-order:stroke;stroke:var(--cielo);stroke-width:4px;stroke-linejoin:round}
-#mapa .escala{font-weight:400;fill:var(--suave)}.zona{fill:var(--agua);fill-opacity:.2;stroke:var(--agua);stroke-width:1.5}
-.zona.sugerida{stroke-dasharray:5 4}.gota{fill:var(--agua)}.ruta{fill:none;stroke:var(--suave);stroke-width:1.5;stroke-dasharray:2 5;stroke-linecap:round}
+.previsto{background:var(--fondo);border:2px solid var(--agua)}.previsto ul{list-style:none;margin:0;padding:0}.previsto li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;padding:12px 0;border-top:1px solid var(--linea)}
+.previsto li>div{flex:1 1 240px}.previsto small{display:block;color:var(--suave);font-size:15px}
+
+/* Mapa de lluvia */
+#mapa-marco{background:var(--fondo);border-radius:16px;overflow:hidden;margin-bottom:20px}
+.mapa-cabeza{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px 20px;padding:18px 20px 14px}.mapa-cabeza h2{margin-bottom:4px}
+.dias-lluvia{display:grid;grid-template-columns:repeat(8,minmax(82px,1fr));overflow-x:auto;border-top:1px solid var(--linea)}
+.dias-lluvia button{border:0;border-radius:0;border-right:1px solid var(--linea);flex-direction:column;align-items:flex-start;gap:3px;padding:10px 12px;font-weight:500;font-size:14px}.dias-lluvia button{white-space:nowrap}.dias-lluvia b{font-size:18px}
+.dias-lluvia i{width:100%;height:5px;border-radius:3px;margin-top:3px}
+.dias-lluvia button[aria-pressed=true]{background:var(--marco);color:#fff}.dias-lluvia button[aria-pressed=true] b{color:var(--acento)}.dias-lluvia button:focus-visible{outline-offset:-4px}
+.mapa-cuerpo{display:grid;grid-template-columns:minmax(0,1fr) 272px}.mapa-caja{position:relative}
+.mapa-botones{position:absolute;left:10px;top:10px;z-index:2;display:flex;gap:8px;align-items:flex-start}.mapa-botones button,.mapa-botones summary,#lectura{background:#fff;color:#0c2a20;border:0;border-radius:10px;box-shadow:0 1px 5px #0005;font:600 14px/1.2 Figtree,system-ui,sans-serif}
+.mapa-botones button,.mapa-botones summary{min-height:40px;padding:11px 14px;cursor:pointer;list-style:none}.mapa-botones summary::-webkit-details-marker{display:none}.mapa-botones details{position:relative}
+.mapa-botones details div{position:absolute;top:46px;left:0;background:#fff;color:#0c2a20;border-radius:10px;padding:6px 14px;box-shadow:0 4px 18px #0005;width:max-content}.mapa-botones details label{display:flex;align-items:center;gap:10px;min-height:40px;font-size:15px}.mapa-botones details label[hidden]{display:none}.mapa-botones details input{width:18px;min-height:18px;accent-color:var(--siembra)}
+#lectura{position:absolute;right:10px;bottom:28px;z-index:2;padding:8px 12px;pointer-events:none}
+.mapa-lado{border-left:1px solid var(--linea);display:flex;flex-direction:column;height:0;min-height:100%}.filtros{display:grid;gap:8px;padding:12px}.filtros select,.filtros input{border-radius:10px}#recorrido{padding:0 14px 10px}#recorrido:empty{display:none}
+.lotes{list-style:none;margin:0;padding:0;overflow-y:auto;flex:1}.lotes .vacio{padding:12px 14px}.lotes button{width:100%;display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:10px;text-align:left;border:0;border-top:1px solid var(--linea);border-radius:0;padding:9px 14px;font-weight:400;font-size:15px}
+.lotes b,.lotes small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lotes small{color:var(--suave);font-size:14px}.lotes em{font-style:normal;font-weight:700;font-size:14px;color:var(--agua)}.lotes button:hover{background:var(--panel);filter:none}.lotes button[aria-pressed=true]{background:var(--panel);box-shadow:inset 4px 0 var(--siembra)}.lotes button:focus-visible{outline-offset:-3px}
+#mapa-marco.grande{position:fixed;inset:0;z-index:15;margin:0;border-radius:0;display:flex;flex-direction:column}#mapa-marco.grande .mapa-cuerpo{flex:1;min-height:0}#mapa-marco.grande #mapa{height:100%}.quieta{overflow:hidden}
+.celda.destino{background:color-mix(in srgb,var(--acento) 55%,var(--fondo))}.trabajo.lleva{z-index:6;opacity:.92;box-shadow:0 8px 24px #0006;cursor:grabbing;pointer-events:none}
+.sugerencia{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}.sugerencia p{flex:1 1 180px}.sugerencia button{font-size:15px}#f-mover{border-block:1px solid var(--linea);padding-block:16px;margin-bottom:18px}
+textarea{font:15px/1.45 Figtree,system-ui,sans-serif;width:100%;padding:10px 12px;border:1.5px solid var(--linea);border-radius:6px;background:var(--fondo);color:var(--tinta);resize:vertical}
+#mapa{height:clamp(420px,64vh,680px);isolation:isolate;background:light-dark(#e9efe3,#1a2a23);font:inherit}
+.escala{display:flex;flex-wrap:wrap;gap:6px 16px;padding:12px 20px 16px;font-size:14px}.escala span{display:inline-flex;align-items:center;gap:6px}.escala i{width:22px;height:14px;border-radius:3px;opacity:.75}
+.m-mosaico{filter:saturate(.55) contrast(.95)}:root[data-theme=dark] .m-mosaico{filter:saturate(.4) brightness(.72)}
+#mapa{--m-depto:light-dark(#cbd6c4,#2b4036);--m-urbano:light-dark(#d9d3c6,#33463d);--m-agua:light-dark(#9ccbe0,#2c5a72);--m-via:light-dark(#a7aea0,#4d6257);--m-borde:light-dark(#b9c2ae,#0c1813);--m-ruta:light-dark(#fffdf5,#5a7567);--m-limite:light-dark(#77897a,#8aa396)}
+.leaflet-lluvia-pane canvas{image-rendering:auto}.m-gotas{position:absolute;left:0;top:0}
+.m-ciudad,.m-depto{white-space:nowrap;text-shadow:0 0 3px light-dark(#fff,#07140f),0 0 3px light-dark(#fff,#07140f),0 0 6px light-dark(#fff,#07140f)}
+.m-ciudad{translate:7px -50%;font-size:13px;font-weight:500;color:light-dark(#33473c,#c8dbd0)}.m-ciudad::before{content:"";position:absolute;left:-10px;top:50%;width:6px;height:6px;margin-top:-3px;border-radius:50%;background:currentColor}.m-ciudad.grande{font-size:16px;font-weight:700}
+.m-depto{translate:-50% -50%;font-size:12px;font-style:italic;color:light-dark(#77897a,#7f988b)}#mapa[data-lejos=si] .m-depto,#mapa[data-lejos=si] .m-ciudad:not(.grande){display:none}
+.m-zona{fill:var(--mal);fill-opacity:.12;stroke:var(--mal);stroke-width:2.5}.m-zona.sugerida{stroke-dasharray:7 5}
+.m-recorrido{stroke:light-dark(#0c2a20,#fff);stroke-width:1.8;stroke-dasharray:2 6;stroke-linecap:round;fill:none}.m-recorrido.fuerte{stroke-width:3.5;stroke-dasharray:1 7}
+@media(prefers-reduced-motion:no-preference){.m-recorrido.fuerte{animation:andar 1s linear infinite}}@keyframes andar{to{stroke-dashoffset:-8}}
+.m-pin{cursor:pointer}.m-pin i,.lotes i{display:grid;place-items:center;width:20px;height:20px;border-radius:50%;border:2.5px solid #fff;font:700 12px/1 Figtree,system-ui,sans-serif;color:#fff}
+.m-pin i{position:absolute;inset:5px;box-shadow:0 1px 5px #0007;transition:scale .15s}.m-pin:hover i{scale:1.2}.m-pin.elegido i{scale:1.4;border-color:var(--acento);background-color:var(--marco)}
+.m-pin i:not(:empty){inset:2px;width:26px;height:26px;font-size:13px}.m-pin i.mueve,.lotes i.mueve{background:var(--cambio);color:var(--sobre-cambio)}.m-pin i.libre,.lotes i.libre{background:#fff;border-color:#526b60}
+.m-nombre{position:absolute;left:30px;top:50%;translate:0 -50%;background:#fff;color:#0c2a20;border-radius:7px;padding:3px 8px;font:600 13px/1.3 Figtree,system-ui,sans-serif;box-shadow:0 1px 5px #0005;white-space:nowrap}.m-nombre b{color:#1449a8}.m-pin.izq .m-nombre{left:auto;right:30px}
+.m-pin.elegido .m-nombre{left:38px}.m-pin.elegido.izq .m-nombre{left:auto;right:38px}
+.m-pin.tenue{opacity:.38}.m-pin.tenue .m-nombre,#mapa[data-nombres=no] .m-pin:not(:hover,:focus,.elegido) .m-nombre{display:none}
+.leaflet-container{font-family:Figtree,system-ui,sans-serif}.leaflet-bar a{width:40px!important;height:40px!important;line-height:40px!important;color:#0c2a20}
+.leaflet-control-attribution{font-size:12px}.leaflet-popup-content{margin:16px;font-size:14px;color:#0c2a20}.leaflet-popup-content-wrapper{border-radius:14px}.leaflet-container a.leaflet-popup-close-button{width:36px;height:36px;line-height:36px}
+.leaflet-popup-content h3{font-family:Figtree,system-ui,sans-serif;padding-right:24px}.leaflet-popup-content p{margin:2px 0 6px}.leaflet-popup-content button{font-size:14px;min-height:40px;padding:8px 13px}.leaflet-popup-content .enlace{display:block;min-height:32px;padding:4px 0;text-align:left}.leaflet-popup-content .acciones{margin-top:12px;gap:8px}
+.globo-dias{list-style:none;margin:10px 0 0;padding:0;display:grid;grid-template-columns:repeat(7,1fr);gap:4px;align-items:end;text-align:center;line-height:1.25}.globo-dias li{display:grid;justify-items:center}.globo-dias b{font-size:13px;color:#1449a8}.globo-dias i{width:100%;border-radius:3px}.globo-dias span{font-size:13px;margin-top:4px}.globo-dias small{font-size:12px;color:#526b60}.leaflet-popup-content .globo-pie{font-size:12px;color:#526b60;margin:4px 0 0}
 
 /* Agenda */
 .agenda{background:var(--fondo);border-block:1px solid var(--linea)}.barra{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 20px;padding-block:14px}.barra h2{margin:0}
@@ -57,6 +95,7 @@ figure{margin:0;background:var(--cielo);border-radius:16px;overflow:hidden;displ
 .trabajo span,.trabajo b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.trabajo b{font-size:15px;font-weight:700}
 .trabajo.uno{padding:7px 5px}.trabajo.uno b{white-space:normal;font-size:13px;line-height:1.2;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}.trabajo.uno span{display:none}
 .SIEMBRA{background:var(--siembra)}.PULVERIZACION{background:var(--pulv)}.COSECHA{background:var(--cosecha)}
+.trabajo{position:relative}.trabajo em{position:absolute;right:4px;top:4px;font:700 12px/1 Figtree,system-ui,sans-serif;background:#fff;color:#1449a8;padding:3px 5px;border-radius:5px}
 .trabajo.sale{background:var(--panel);color:var(--suave);outline:1.5px dashed var(--suave);outline-offset:-2px}.trabajo.sale b{text-decoration:line-through}
 .trabajo.entra{background:var(--cambio);color:var(--sobre-cambio)}
 #flechas{position:absolute;left:0;top:0;z-index:0;pointer-events:none}#flechas path{fill:none;stroke:var(--tinta);stroke-width:2}#flechas marker path{fill:var(--tinta);stroke:none}
@@ -105,8 +144,8 @@ dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 18px;margin:0 0
 /* Cuenta y navegación */
 .cuenta{justify-self:end;grid-column:2;grid-row:1;width:44px;padding:0;border-radius:50%;border-color:#ffffff80;background:#ffffff1a}
 .menu{display:grid;gap:8px;margin:18px 0}.menu button{justify-content:flex-start}#f-cambio{border-block:1px solid var(--linea);padding-block:18px;margin-bottom:18px}h3{margin:0;font:700 19px Figtree,sans-serif}
-#abajo{position:fixed;inset:auto 0 0;z-index:10;display:none;grid-template-columns:repeat(4,1fr);background:var(--marco);color:#fff;padding-bottom:env(safe-area-inset-bottom,0)}
-#abajo button{border:0;border-radius:0;min-height:56px;padding:6px 2px;font-size:15px}#abajo button[aria-current]{color:var(--acento);box-shadow:inset 0 3px var(--acento)}
+#abajo{position:fixed;inset:auto 0 0;z-index:10;display:none;grid-template-columns:repeat(5,1fr);background:var(--marco);color:#fff;padding-bottom:env(safe-area-inset-bottom,0)}
+#abajo button{border:0;border-radius:0;min-height:56px;padding:6px 2px;font-size:14px}#abajo button[aria-current]{color:var(--acento);box-shadow:inset 0 3px var(--acento)}
 #n-clientes:not(:empty){background:var(--acento);color:var(--sobre);border-radius:10px;font-size:13px;padding:2px 7px;margin-left:5px}
 
 /* Primeros pasos y guía */
@@ -129,11 +168,12 @@ dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 18px;margin:0 0
   .agenda{width:min(1280px - 6vw,100% - 6vw);margin-inline:auto;border:0;border-radius:16px;overflow:hidden}.agenda .barra{padding-inline:20px}
   .banda{background:none;border:0}.dosbloques{gap:20px;padding-top:0}.dosbloques>section{background:var(--fondo);border-radius:16px;padding:22px}
 }
+@media(max-width:900px){.mapa-cuerpo{grid-template-columns:minmax(0,1fr)}.mapa-lado{border-left:0;border-top:1px solid var(--linea);height:auto;min-height:0}.filtros{grid-template-columns:repeat(2,minmax(0,1fr))}.lotes{max-height:260px}#mapa-marco.grande .mapa-lado{display:none}}
 @media(max-width:1000px){.frente,.dosbloques{grid-template-columns:minmax(0,1fr)}header .ancho{grid-template-columns:minmax(0,1fr) auto}header h1,header .acciones{grid-column:1/-1}header .acciones{margin-top:12px}}
 @media(max-width:820px){#entrada{grid-template-columns:minmax(0,1fr);grid-template-rows:clamp(170px,30dvh,280px) auto}.paisaje{position:static;max-height:none}.puerta{place-items:start center;padding-block:28px}}
 @media(min-width:641px) and (max-width:1000px){.tablero{grid-template-columns:132px repeat(14,minmax(80px,1fr))}}
 @media(max-width:640px){.tablero{display:none}.por-dia{display:block}
-  .propuesta li{grid-template-columns:minmax(0,1fr)}.hoy li{grid-template-columns:minmax(0,118px) minmax(0,1fr)}figure{min-height:360px}
+  .propuesta li{grid-template-columns:minmax(0,1fr)}.hoy li{grid-template-columns:minmax(0,118px) minmax(0,1fr)}#mapa{height:420px}.mapa-caja:has(.leaflet-popup) .mapa-botones{display:none}#mapa-marco.grande .mapa-cabeza .nota,#mapa-marco.grande .escala .nota{display:none}.dias-lluvia{grid-template-columns:repeat(8,84px)}#s-mapa{padding-inline:0}#mapa-marco{border-radius:0}
   #abajo:not([hidden]){display:grid}#contratista{padding-bottom:64px}#toast{bottom:76px}section[id],div[id^=s-]{scroll-margin-top:0}
   header .acciones{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}header .acciones .fuerte{grid-column:1/-1}header .acciones button:last-child:nth-child(even){grid-column:auto}
   header .acciones{grid-template-columns:repeat(3,minmax(0,1fr))}header .acciones button{padding:8px 6px;font-size:15px}

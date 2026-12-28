@@ -9,7 +9,7 @@ import java.util.List;
 public final class Vistas {
     private Vistas() { }
 
-    public record CuentaV(String nombre, String email, boolean guiaVista) { }
+    public record CuentaV(String nombre, String email, boolean guiaVista, String mapaUrl) { }
     public record MaquinaV(Long id, String nombre, String labor) { }
     public record LoteV(Long id, String nombre, String localidad, String cliente, int hectareas,
                         double latitud, double longitud) { }
@@ -28,6 +28,9 @@ public final class Vistas {
     public record AgendaV(LocalDate hoy, List<MaquinaV> maquinas, List<LoteV> lotes, List<TrabajoV> trabajos,
                           List<ImprevistoV> imprevistos, PropuestaV propuesta, List<ConfirmacionV> confirmaciones,
                           List<LecturaV> lecturas, List<EventoV> historial, boolean calculando) { }
+    /** Milímetros y probabilidad por día y por punto de la grilla, desde la esquina sudoeste. */
+    public record PronosticoV(double latitud, double longitud, double paso, int filas, int columnas, List<LocalDate> dias,
+                              double[][] milimetros, int[][] probabilidad, OffsetDateTime actualizado) { }
     /** Lo único que ve el cliente: su propio trabajo. */
     public record PedidoClienteV(String cliente, String labor, String cultivo, String lote, LocalDate fechaAnterior,
                                  LocalDate fechaPropuesta, int dias, String estado, LocalDate fechaPedida) { }

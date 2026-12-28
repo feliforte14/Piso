@@ -22,6 +22,17 @@ Simular sensores (Node 22): `node simulador/simular.mjs 5`
 
 Para arrancar sin datos y usar los primeros pasos, borrá `db/02-ejemplo.sql` antes de crear la base.
 
+## Mapa y pronóstico
+
+El mapa usa Leaflet sobre OpenStreetMap. La lluvia viene de [Open-Meteo](https://open-meteo.com): el servidor pide 7 días para una cuadrícula de unos 25 km alrededor de los lotes y la guarda 3 horas. Si el servicio falla, se muestra el último pronóstico; si no cargan los mosaicos, aparece una cartografía propia (rutas, vías, ríos y ciudades de Natural Earth; departamentos del IGN, vía [mgaitan/departamentos_argentina](https://github.com/mgaitan/departamentos_argentina)).
+
+Desde el mapa se puede buscar un lote, seguir el recorrido de una máquina, agendar, avisar que no hay piso o crear un lote tocando un punto. Los kilómetros del recorrido son en línea recta.
+
+Un trabajo también se mueve a mano: arrastrándolo en la agenda (con mouse) o desde su detalle, donde "Sugerir fecha" busca el primer lugar con la máquina libre y sin lluvia fuerte prevista. Si cambia la fecha, se le vuelve a pedir conformidad al cliente.
+
+- Si la lluvia prevista supera el umbral de `ReglaDePiso` sobre un trabajo agendado, aparece "Adelantarme". Nunca se registra un imprevisto solo.
+- **La versión gratuita de Open-Meteo es para uso no comercial.** Para vender la app hay que contratar el servicio y configurar `PISO_PRONOSTICO_URL` y `PISO_PRONOSTICO_CLAVE`. Los mosaicos de OpenStreetMap tampoco tienen garantía de servicio: `PISO_MAPA_URL` permite usar otro proveedor.
+
 ## Arquitectura
 
 ```
@@ -53,7 +64,8 @@ Los trabajos que no chocan con un imprevisto no se tocan. Los afectados van, de 
 
 ```bash
 mvn verify                                   # unitarias
-docker compose down -v && docker compose up -d --build
+docker compose down -v
+docker compose -f compose.yaml -f e2e/compose.prueba.yaml up -d --build   # con pronóstico fijo
 cd e2e && npm ci && npx playwright install chromium && npx playwright test
 ```
 
@@ -70,6 +82,8 @@ Creá el proyecto en SonarCloud y cargá en GitHub el secreto `SONAR_TOKEN` y la
 | `PISO_NOMBRE`, `PISO_EMAIL`, `PISO_CLAVE` | Primer usuario; se crea solo si no hay ninguno | `demo@piso.example`, `piso-demo` |
 | `PISO_CLAVE_SENSOR` | Enviar lecturas | `sensor-demo` |
 | `PISO_DB_URL`, `PISO_DB_USUARIO`, `PISO_DB_CLAVE` | Base de datos | ver `compose.yaml` |
+| `PISO_PRONOSTICO_URL`, `PISO_PRONOSTICO_CLAVE` | Servicio de pronóstico | `https://api.open-meteo.com`, sin clave |
+| `PISO_MAPA_URL` | Mosaicos del mapa | OpenStreetMap |
 | `PISO_RECORDATORIO` | Demora del recordatorio (ISO 8601) | `PT24H` |
 
 ## Límites de esta versión

@@ -29,6 +29,13 @@
       <version>5.11.4</version>
       <scope>test</scope>
     </dependency>
+    <dependency>
+      <!-- En el servidor lo aporta WildFly. -->
+      <groupId>org.eclipse.parsson</groupId>
+      <artifactId>parsson</artifactId>
+      <version>1.1.7</version>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 
   <build>

@@ -33,6 +33,11 @@ public final class Pedidos {
         @NotNull(message = "Falta la fecha límite.") public LocalDate limite;
     }
 
+    public static class Mudanza {
+        @NotNull(message = "Elegí una máquina.") public Long maquinaId;
+        @NotNull(message = "Falta la fecha.") public LocalDate inicio;
+    }
+
     public static class NuevoLote {
         @NotBlank(message = "Falta el cliente.") @Size(max = 80, message = "El nombre es demasiado largo.") public String cliente;
         @Pattern(regexp = "\\d{8,15}", message = "El teléfono lleva solo números, con código de país.") @NotNull(message = "Falta el teléfono.") public String telefono;

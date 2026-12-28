@@ -5,7 +5,11 @@ test.describe.configure({ mode: 'serial' });
 
 let page;
 const demo = !!process.env.PISO_DEMO;
-test.beforeAll(async ({ browser }) => { page = await browser.newPage(); });
+test.beforeAll(async ({ browser }) => {
+  page = await browser.newPage();
+  // OpenStreetMap pide no usar sus mosaicos con navegadores automáticos. Sin ellos se prueba la cartografía propia.
+  await page.route('https://tile.openstreetmap.org/**', r => r.abort());
+});
 test.afterAll(() => page.close());
 
 test('pide usuario, rechaza una clave equivocada y entra', async () => {
@@ -24,7 +28,7 @@ test('pide usuario, rechaza una clave equivocada y entra', async () => {
 
 test('la guía recorre la pantalla y no vuelve a aparecer', async () => {
   await page.getByRole('button', { name: 'Ver la guía', exact: true }).click();
-  for (const titulo of ['Qué necesita tu atención', 'A quién alcanza la lluvia', 'La agenda', 'Cuando algo cambia', 'El acuerdo con el cliente']) {
+  for (const titulo of ['Qué necesita tu atención', 'La lluvia que viene', 'La agenda', 'Cuando algo cambia', 'El acuerdo con el cliente']) {
     await expect(page.locator('#g-titulo')).toHaveText(titulo);
     await page.locator('#g-sigue').click();
   }
@@ -36,6 +40,66 @@ test('la guía recorre la pantalla y no vuelve a aparecer', async () => {
 });
 
 const respuesta = lote => page.locator('.pedido', { hasText: lote });
+
+test('el mapa muestra la lluvia prevista por día y avisa qué trabajo toca', async () => {
+  await expect(page.locator('#dias-lluvia button')).toHaveCount(8);
+  await expect(page.locator('.m-ciudad', { hasText: 'Río Cuarto' })).toHaveCount(1);
+  await expect(page.locator('.m-nombre', { hasText: 'La Loma' })).not.toContainText('mm');
+  await page.locator('#dias-lluvia button').nth(2).click();
+  await expect(page.locator('#mapa .leaflet-lluvia-pane canvas')).toHaveCount(1);
+  await expect(page.locator('.m-nombre', { hasText: 'La Loma' })).toContainText(/[34]\d mm/);
+  // Don Aldo todavía se está sembrando ese día; La Loma empieza justo ahí.
+  await expect(page.locator('.previsto li')).toHaveCount(2);
+  await expect(page.locator('.previsto')).toContainText('Don Aldo');
+  await expect(page.locator('.previsto')).toContainText('La Loma');
+  await page.locator('#mapa').click({ position: { x: 60, y: 200 } });
+  await expect(page.locator('.globo-dias li')).toHaveCount(7);
+});
+
+test('en el mapa se busca, se filtra por máquina y se abre un lote', async () => {
+  await page.locator('#buscar').fill('ombu');
+  await expect(page.locator('#lotes button')).toHaveCount(1);
+  await page.locator('#buscar').fill('');
+  await page.locator('#ver-maquina').selectOption({ label: 'Sembradora 1' });
+  await expect(page.locator('#recorrido')).toContainText(/^3 trabajos, unos \d+ km/);
+  await expect(page.locator('#lotes i')).toHaveText(['1', '2', '3']);
+  await page.locator('#lotes button', { hasText: 'La Loma' }).click();
+  await expect(page.locator('.leaflet-popup')).toContainText('Siembra de soja de segunda');
+  await expect(page.locator('.m-pin.elegido')).toContainText('La Loma');
+  await page.locator('.leaflet-popup').getByRole('button', { name: 'Agendar acá' }).click();
+  await expect(page.locator('#n-lote option:checked')).toContainText('La Loma');
+  await page.locator('#f-trabajo').getByRole('button', { name: 'Volver' }).click();
+  await page.locator('#ver-maquina').selectOption('0');
+  await page.locator('#b-grande').click();
+  await expect(page.locator('#mapa-marco')).toHaveClass(/grande/);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#mapa-marco')).not.toHaveClass(/grande/);
+});
+
+test('tocar el mapa sirve para ubicar un lote nuevo', async () => {
+  await page.locator('#b-todo').click();
+  await page.waitForTimeout(400);
+  await page.locator('#mapa').click({ position: { x: 60, y: 300 } });
+  await page.getByRole('button', { name: 'Crear un lote acá' }).click();
+  await expect(page.locator('#l-latitud')).toHaveValue(/^-3\d\.\d+$/);
+  await expect(page.locator('#l-longitud')).toHaveValue(/^-6\d\.\d+$/);
+  await page.locator('#f-lote').getByRole('button', { name: 'Volver' }).click();
+});
+
+test('el parte de la semana trae los trabajos de la máquina elegida', async () => {
+  await page.getByRole('button', { name: 'Parte de la semana' }).click();
+  await page.locator('#p-maquina').selectOption({ label: 'Sembradora 1' });
+  await expect(page.locator('#p-texto')).toHaveValue(/\*Sembradora 1\*[^]*La Loma, Sampacho[^]*Lluvia prevista: \d+ mm/);
+  await expect(page.locator('#p-texto')).not.toHaveValue(/Sembradora 2/);
+  await page.locator('#f-parte').getByRole('button', { name: 'Volver' }).click();
+});
+
+test('adelantarse completa el imprevisto con los datos del pronóstico', async () => {
+  await page.locator('.previsto li', { hasText: 'La Loma' }).getByRole('button', { name: 'Adelantarme' }).click();
+  await expect(page.locator('#i-lote option:checked')).toContainText('La Loma');
+  await expect(page.locator('#i-detalle')).toHaveValue(/^Lluvia prevista: \d+ mm$/);
+  await page.locator('#f-imprevisto').getByRole('button', { name: 'Volver' }).click();
+});
 
 test('un aviso del sensor se confirma y genera una propuesta', async () => {
   await expect(page.getByRole('heading', { name: '¿Hay piso en El Ombú, Holmberg?' })).toBeVisible();
@@ -58,6 +122,20 @@ test('mirar el pedido y volver no responde por el cliente', async () => {
   await respuesta('El Ombú').getByRole('button', { name: 'Ver como cliente' }).click();
   await page.getByRole('button', { name: 'Volver a la agenda' }).click();
   await expect(respuesta('El Ombú')).toContainText('Esperando respuesta');
+});
+
+test('una actualización que llega tarde no saca de la vista del cliente', async () => {
+  test.skip(demo, 'La demo no usa la red.');
+  let salio;
+  const pedida = new Promise(r => { salio = r; });
+  await page.route('**/api/agenda', async r => { const x = await r.fetch(); salio(); await new Promise(f => setTimeout(f, 1200)); await r.fulfill({ response: x }); });
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await pedida;
+  await respuesta('El Ombú').getByRole('button', { name: 'Ver como cliente' }).click();
+  await page.waitForTimeout(1800);
+  await expect(page.getByRole('button', { name: 'Me sirve esta fecha' })).toBeVisible();
+  await page.unroute('**/api/agenda');
+  await page.getByRole('button', { name: 'Volver a la agenda' }).click();
 });
 
 test('un cliente acepta y no puede responder dos veces', async () => {
@@ -102,6 +180,46 @@ test('no deja agendar sobre una máquina ocupada', async () => {
   await page.locator('#f-trabajo').getByRole('button', { name: 'Agendar' }).click();
   await expect(page.locator('#f-trabajo .error')).toContainText('Sembradora 2 no está disponible');
   await page.locator('#f-trabajo').getByRole('button', { name: 'Volver' }).click();
+});
+
+test('un trabajo se mueve a la fecha sugerida y se le avisa al cliente', async () => {
+  const ficha = page.locator('#tablero .trabajo', { hasText: 'La Loma' });
+  await ficha.click();
+  const antes = await page.locator('#v-inicio').inputValue();
+  await page.locator('#f-mover').getByRole('button', { name: 'Mover' }).click();
+  await expect(page.locator('#f-mover .error')).toContainText('Elegí otra fecha');
+  // Encima de otro trabajo de la misma máquina no se puede.
+  const hoy = await page.locator('#v-inicio').getAttribute('min');
+  const ocupado = new Date(hoy + 'T12:00:00'); // Lote 7 empieza dentro de cinco días
+  ocupado.setDate(ocupado.getDate() + 5);
+  await page.locator('#v-inicio').fill(ocupado.toISOString().slice(0, 10));
+  await page.locator('#f-mover').getByRole('button', { name: 'Mover' }).click();
+  await expect(page.locator('#f-mover .error')).toContainText('no está disponible');
+  await page.locator('#f-mover').getByRole('button', { name: 'Sugerir fecha' }).click();
+  await expect(page.locator('#v-nota')).toContainText('la máquina está libre');
+  expect(await page.locator('#v-inicio').inputValue()).not.toBe(antes);
+  await page.locator('#f-mover').getByRole('button', { name: 'Mover' }).click();
+  await expect(respuesta('La Loma')).toContainText('Esperando respuesta');
+  await expect(page.locator('#historial')).toContainText('Se movió la siembra de soja de segunda en La Loma');
+});
+
+test('arrastrar un trabajo propone la fecha y no cambia nada sin confirmar', async () => {
+  await page.locator('#s-agenda').scrollIntoViewIfNeeded();
+  const ficha = page.locator('#tablero .trabajo', { hasText: 'Santa Rita' });
+  await ficha.scrollIntoViewIfNeeded();
+  const lugar = () => ficha.evaluate(n => getComputedStyle(n).gridColumn + getComputedStyle(n).gridRow);
+  const antes = await lugar(), r = await ficha.boundingBox();
+  const celda = await page.locator('#tablero .celda').first().boundingBox();
+  await page.mouse.move(r.x + 12, r.y + 40);
+  await page.mouse.down();
+  await page.mouse.move(r.x + 12 + celda.width * 4, r.y + 40, { steps: 8 });
+  await expect(page.locator('.celda.destino').first()).toBeAttached();
+  await page.mouse.up();
+  const d = new Date((await page.locator('#v-inicio').inputValue()) + 'T12:00:00');
+  const viejo = new Date((await page.locator('#v-inicio').getAttribute('min')) + 'T12:00:00');
+  expect(Math.round((d - viejo) / 864e5)).toBeGreaterThan(4);
+  await page.locator('#detalle').getByRole('button', { name: 'Volver' }).click();
+  expect(await lugar()).toBe(antes);
 });
 
 test('el simulador solo avisa cuando la lectura supera el umbral', async () => {

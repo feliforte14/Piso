@@ -28,6 +28,9 @@ services:
       # Cambiá estas claves antes de publicar la app.
       PISO_CLAVE: ${PISO_CLAVE:-piso-demo}
       PISO_CLAVE_SENSOR: ${PISO_CLAVE_SENSOR:-sensor-demo}
+      PISO_PRONOSTICO_URL: ${PISO_PRONOSTICO_URL:-https://api.open-meteo.com}
+      PISO_PRONOSTICO_CLAVE: ${PISO_PRONOSTICO_CLAVE:-}
+      # Opcional: PISO_MAPA_URL, otra fuente de mosaicos para el mapa.
       PISO_RECORDATORIO: ${PISO_RECORDATORIO:-PT24H}
     ports:
       - "8080:8080"

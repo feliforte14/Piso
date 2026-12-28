@@ -1,0 +1,11 @@
+# Se suma al compose de la app para probar con un pronóstico fijo:
+# docker compose -f compose.yaml -f e2e/compose.prueba.yaml up -d --build
+services:
+  pronostico:
+    image: node:22-alpine
+    command: node /app/pronostico-falso.mjs
+    volumes:
+      - ./e2e/pronostico-falso.mjs:/app/pronostico-falso.mjs:ro
+  app:
+    environment:
+      PISO_PRONOSTICO_URL: http://pronostico:8091

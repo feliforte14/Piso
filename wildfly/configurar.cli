@@ -3,4 +3,9 @@ embed-server --server-config=standalone-full.xml --std-out=echo
 module add --name=org.postgresql --resources=${env.PISO_DRIVER} --dependencies=jakarta.transaction.api,java.sql,java.naming,java.management,java.security.jgss
 /subsystem=datasources/jdbc-driver=postgresql:add(driver-name=postgresql,driver-module-name=org.postgresql)
 data-source add --name=PisoDS --jndi-name=java:jboss/datasources/PisoDS --driver-name=postgresql --connection-url=${env.PISO_DB_URL:jdbc:postgresql://localhost:5432/piso} --user-name=${env.PISO_DB_USUARIO:piso} --password=${env.PISO_DB_CLAVE:piso} --min-pool-size=2 --max-pool-size=20 --valid-connection-checker-class-name=org.jboss.jca.adapters.jdbc.extensions.postgres.PostgreSQLValidConnectionChecker --background-validation=true
+# Comprime lo que es texto y deja guardar en el navegador lo que no cambia entre versiones.
+/subsystem=undertow/configuration=filter/gzip=comprimir:add
+/subsystem=undertow/server=default-server/host=default-host/filter-ref=comprimir:add(predicate="regex(pattern='(application/(javascript|json)|text/.*)(;.*)?', value=%{o,Content-Type}, full-match=true)")
+/subsystem=undertow/configuration=filter/response-header=guardar:add(header-name=Cache-Control,header-value="public, max-age=604800")
+/subsystem=undertow/server=default-server/host=default-host/filter-ref=guardar:add(predicate="path-prefix('/vendor')")
 stop-embedded-server

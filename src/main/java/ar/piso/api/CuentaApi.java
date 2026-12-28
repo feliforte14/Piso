@@ -41,7 +41,8 @@ public class CuentaApi {
     @Path("cuenta")
     public Vistas.CuentaV ver(@Context HttpServletRequest pedido) {
         var u = usuario(pedido);
-        return new Vistas.CuentaV(u.getNombre(), u.getEmail(), u.isGuiaVista());
+        return new Vistas.CuentaV(u.getNombre(), u.getEmail(), u.isGuiaVista(),
+                System.getenv().getOrDefault("PISO_MAPA_URL", "https://tile.openstreetmap.org/{z}/{x}/{y}.png"));
     }
 
     @POST
